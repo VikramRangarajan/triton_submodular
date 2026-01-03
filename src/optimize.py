@@ -2,8 +2,7 @@ from submodlib.functions import FacilityLocationFunction
 import heapq
 from scipy.spatial.distance import pdist, squareform
 import numpy as np
-from numba import njit, types
-from numba.typed import List
+from numba import njit
 
 
 class FLF:
@@ -131,19 +130,25 @@ def _lgo_marginal_gain_with_memoization(elem, greedy_set, similarity_matrix, sim
     if elem in greedy_set:
         return 0.0
 
-    gains = similarity_matrix[:, elem] - similarity_with_nearest_in_effective_x
-    gains[gains < 0] = 0.0
-    return np.sum(gains)
+    total_gain = 0.0
+    n = similarity_matrix.shape[0]
+    gains_col = similarity_matrix[:, elem]
+    for i in range(n):
+        gain = gains_col[i] - similarity_with_nearest_in_effective_x[i]
+        if gain > 0:
+            total_gain += gain
+    return total_gain
 
 @njit
-def _lgo_update_memoization(elem, greedy_set, similarity_matrix, similarity_with_nearest_in_effective_x):
+def _lgo_update_memoization_inplace(elem, greedy_set, similarity_matrix, similarity_with_nearest_in_effective_x):
     if elem in greedy_set:
-        return similarity_with_nearest_in_effective_x
+        return
 
+    n = similarity_matrix.shape[0]
     new_similarities = similarity_matrix[:, elem]
-    return np.maximum(
-        similarity_with_nearest_in_effective_x, new_similarities
-    )
+    for i in range(n):
+        if new_similarities[i] > similarity_with_nearest_in_effective_x[i]:
+            similarity_with_nearest_in_effective_x[i] = new_similarities[i]
 
 @njit
 def lgo(similarity_matrix: np.ndarray, budget: float) -> list[tuple[int, float]]:
@@ -151,7 +156,8 @@ def lgo(similarity_matrix: np.ndarray, budget: float) -> list[tuple[int, float]]
 
     similarity_with_nearest_in_effective_x = np.zeros(n)
 
-    greedy_vector = List.empty_list(types.Tuple((types.int64, types.float64)))
+    greedy_vector = [(0, 0.0)]
+    greedy_vector.pop()
 
     greedy_set = {0}
     greedy_set.clear()
@@ -159,7 +165,9 @@ def lgo(similarity_matrix: np.ndarray, budget: float) -> list[tuple[int, float]]
     rem_budget: float = budget
     ground_set = range(n)
 
-    max_heap = List.empty_list(types.Tuple((types.float64, types.int64)))
+    max_heap = [(0.0, 0)]
+    max_heap.pop()
+
 
     for elem in ground_set:
         marginal_gain = _lgo_marginal_gain_with_memoization(elem, greedy_set, similarity_matrix, similarity_with_nearest_in_effective_x)
@@ -183,7 +191,7 @@ def lgo(similarity_matrix: np.ndarray, budget: float) -> list[tuple[int, float]]
         )
 
         if len(max_heap) == 0 or new_max_bound >= -max_heap[0][0]:
-            similarity_with_nearest_in_effective_x = _lgo_update_memoization(current_max[1], greedy_set, similarity_matrix, similarity_with_nearest_in_effective_x)
+            _lgo_update_memoization_inplace(current_max[1], greedy_set, similarity_matrix, similarity_with_nearest_in_effective_x)
             greedy_set.add(current_max[1])
 
             greedy_vector.append((current_max[1], new_max_bound))
