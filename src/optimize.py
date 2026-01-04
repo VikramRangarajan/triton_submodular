@@ -21,12 +21,6 @@ class FLF:
 
         self.similarity_with_nearest_in_effective_x = np.zeros(self.n)
 
-    def get_effective_ground_set(self):
-        return set(range(self.n))
-
-    def clear_memoization(self):
-        self.similarity_with_nearest_in_effective_x = np.zeros(self.n)
-
     def marginal_gain_with_memoization(self, greedy_set, elem):
         if elem in greedy_set:
             return 0.0
@@ -54,8 +48,7 @@ def lazy_greedy_optimize(f_obj: FLF, budget: float) -> list[tuple[int, float]]:
     greedy_vector: list[tuple[int, float]] = []
     greedy_set: set[int] = set()
     rem_budget: float = budget
-    ground_set: set[int] = f_obj.get_effective_ground_set()
-    f_obj.clear_memoization()
+    ground_set: set[int] = set(range(f_obj.n))
     max_heap: list[tuple[float, int]] = []
     for elem in ground_set:
         heapq.heappush(

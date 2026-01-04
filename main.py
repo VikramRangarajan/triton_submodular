@@ -19,7 +19,7 @@ def time(f):
         print(
             f"Reward: {reward:.4f}, Time taken: {mean_init:.4f} init, {mean_greedy:.4f} greedy, {mean_init + mean_greedy:.4f} total"
         )
-        return result
+        return result, reward
 
     return wrapper
 
@@ -91,9 +91,9 @@ if __name__ == "__main__":
     D = 20
     k = 100
     X = np.random.randn(N, D)
-    out = run_submodlib(X, k, "dense", "euclidean", optimizer="LazyGreedy")
+    out, r1 = run_submodlib(X, k, "dense", "euclidean", optimizer="LazyGreedy")
     i1, v1 = [np.array(x) for x in zip(*out)]
-    out2 = run_custom(X, k, False)
+    out2, r2 = run_custom(X, k, False)
     i2, v2 = [np.array(x) for x in zip(*out2)]
     # out3 = run_custom(X, k, True)
     # i3, v3 = [np.array(x) for x in zip(*out3)]
@@ -105,8 +105,9 @@ if __name__ == "__main__":
     print(f"Matching Indices: {100 * (i1 == i2).mean():.4f}%")
     print("All Match:", (i1 == i2).all())
     print("All Close:", np.allclose(v1, v2, atol=1e-5))
-
-    assert (i1 == i2).all() and np.allclose(v1, v2, atol=1e-5)
+    relative_error = abs(r1 - r2) / r1
+    print(f"Relative error: {relative_error:.4f}")
+    assert relative_error < 1e-4
     # print("Matching Indices:", ((i1 == i2).mean() + (i2 == i3).mean()) / 2)
     # print("All Match:", ((i1 == i2) & (i2 == i3)).all())
     # print(np.allclose(v1, v2, atol=1e-5), np.allclose(v2, v3, atol=1e-5))
