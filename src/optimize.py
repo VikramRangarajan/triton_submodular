@@ -1,6 +1,6 @@
 from submodlib.functions import FacilityLocationFunction
 import heapq
-from scipy.spatial.distance import pdist, squareform
+from scipy.spatial.distance import cdist, squareform
 import numpy as np
 from numba import njit
 
@@ -13,12 +13,11 @@ class FLF:
         self.num_features = self.data.shape[1]
 
         # Calculate Euclidean distance
-        dist_matrix = pdist(self.data, "euclidean")
+        dist_matrix = cdist(self.data, self.data, "euclidean")
 
         # Calculate Euclidean similarity as per C++ implementation
         gamma = 1.0 / self.num_features if self.num_features > 0 else 1.0
-        self.similarity_matrix = squareform(np.exp(-gamma * dist_matrix))
-        np.fill_diagonal(self.similarity_matrix, 1.0)
+        self.similarity_matrix = np.exp(-gamma * dist_matrix)
 
         self.similarity_with_nearest_in_effective_x = np.zeros(self.n)
 
@@ -33,8 +32,7 @@ class FLF:
             return 0.0
 
         gains = (
-            self.similarity_matrix[:, elem]
-            - self.similarity_with_nearest_in_effective_x
+            self.similarity_matrix[elem] - self.similarity_with_nearest_in_effective_x
         )
         gains[gains < 0] = 0
         return float(np.sum(gains))
@@ -43,7 +41,7 @@ class FLF:
         if elem in greedy_set:
             return
 
-        new_similarities = self.similarity_matrix[:, elem]
+        new_similarities = self.similarity_matrix[elem]
         self.similarity_with_nearest_in_effective_x = np.maximum(
             self.similarity_with_nearest_in_effective_x, new_similarities
         )
@@ -136,7 +134,7 @@ def _lgo_marginal_gain_with_memoization(
 
     total_gain = 0.0
     n = similarity_matrix.shape[0]
-    gains_col = similarity_matrix[:, elem]
+    gains_col = similarity_matrix[elem]
     for i in range(n):
         gain = gains_col[i] - similarity_with_nearest_in_effective_x[i]
         if gain > 0:
@@ -152,7 +150,7 @@ def _lgo_update_memoization_inplace(
         return
 
     n = similarity_matrix.shape[0]
-    new_similarities = similarity_matrix[:, elem]
+    new_similarities = similarity_matrix[elem]
     for i in range(n):
         if new_similarities[i] > similarity_with_nearest_in_effective_x[i]:
             similarity_with_nearest_in_effective_x[i] = new_similarities[i]
