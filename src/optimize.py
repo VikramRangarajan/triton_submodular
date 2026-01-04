@@ -32,7 +32,10 @@ class FLF:
         if elem in greedy_set:
             return 0.0
 
-        gains = self.similarity_matrix[:, elem] - self.similarity_with_nearest_in_effective_x
+        gains = (
+            self.similarity_matrix[:, elem]
+            - self.similarity_with_nearest_in_effective_x
+        )
         gains[gains < 0] = 0
         return float(np.sum(gains))
 
@@ -45,9 +48,11 @@ class FLF:
             self.similarity_with_nearest_in_effective_x, new_similarities
         )
 
-def lazy_greedy_optimize(
-    f_obj: FLF, budget: float
-) -> list[tuple[int, float]]:
+    def maximize(self, budget: float):
+        return lazy_greedy_optimize(self, budget)
+
+
+def lazy_greedy_optimize(f_obj: FLF, budget: float) -> list[tuple[int, float]]:
     greedy_vector: list[tuple[int, float]] = []
     greedy_set: set[int] = set()
     rem_budget: float = budget
@@ -63,9 +68,6 @@ def lazy_greedy_optimize(
             ),
         )
 
-    iter = 0
-    N = rem_budget
-
     while rem_budget > 0:
         current_max = heapq.heappop(max_heap)
         current_max = (-current_max[0], current_max[1])
@@ -78,8 +80,6 @@ def lazy_greedy_optimize(
 
             greedy_vector.append((current_max[1], new_max_bound))
             rem_budget -= 1
-            iter += 1
-            print(f"{100 * iter / N:.2f}%")
         else:
             heapq.heappush(max_heap, (-new_max_bound, current_max[1]))
     return greedy_vector
@@ -96,6 +96,7 @@ def _heap_push(heap, item):
             pos = parent_pos
         else:
             break
+
 
 @njit
 def _heap_pop(heap):
@@ -125,8 +126,11 @@ def _heap_pop(heap):
             break
     return returnitem
 
+
 @njit
-def _lgo_marginal_gain_with_memoization(elem, greedy_set, similarity_matrix, similarity_with_nearest_in_effective_x):
+def _lgo_marginal_gain_with_memoization(
+    elem, greedy_set, similarity_matrix, similarity_with_nearest_in_effective_x
+):
     if elem in greedy_set:
         return 0.0
 
@@ -139,8 +143,11 @@ def _lgo_marginal_gain_with_memoization(elem, greedy_set, similarity_matrix, sim
             total_gain += gain
     return total_gain
 
+
 @njit
-def _lgo_update_memoization_inplace(elem, greedy_set, similarity_matrix, similarity_with_nearest_in_effective_x):
+def _lgo_update_memoization_inplace(
+    elem, greedy_set, similarity_matrix, similarity_with_nearest_in_effective_x
+):
     if elem in greedy_set:
         return
 
@@ -149,6 +156,7 @@ def _lgo_update_memoization_inplace(elem, greedy_set, similarity_matrix, similar
     for i in range(n):
         if new_similarities[i] > similarity_with_nearest_in_effective_x[i]:
             similarity_with_nearest_in_effective_x[i] = new_similarities[i]
+
 
 @njit
 def lgo(similarity_matrix: np.ndarray, budget: float) -> list[tuple[int, float]]:
@@ -168,9 +176,10 @@ def lgo(similarity_matrix: np.ndarray, budget: float) -> list[tuple[int, float]]
     max_heap = [(0.0, 0)]
     max_heap.pop()
 
-
     for elem in ground_set:
-        marginal_gain = _lgo_marginal_gain_with_memoization(elem, greedy_set, similarity_matrix, similarity_with_nearest_in_effective_x)
+        marginal_gain = _lgo_marginal_gain_with_memoization(
+            elem, greedy_set, similarity_matrix, similarity_with_nearest_in_effective_x
+        )
         _heap_push(
             max_heap,
             (
@@ -187,11 +196,19 @@ def lgo(similarity_matrix: np.ndarray, budget: float) -> list[tuple[int, float]]
         current_max = (-current_max[0], current_max[1])
 
         new_max_bound: float = _lgo_marginal_gain_with_memoization(
-            current_max[1], greedy_set, similarity_matrix, similarity_with_nearest_in_effective_x
+            current_max[1],
+            greedy_set,
+            similarity_matrix,
+            similarity_with_nearest_in_effective_x,
         )
 
         if len(max_heap) == 0 or new_max_bound >= -max_heap[0][0]:
-            _lgo_update_memoization_inplace(current_max[1], greedy_set, similarity_matrix, similarity_with_nearest_in_effective_x)
+            _lgo_update_memoization_inplace(
+                current_max[1],
+                greedy_set,
+                similarity_matrix,
+                similarity_with_nearest_in_effective_x,
+            )
             greedy_set.add(current_max[1])
 
             greedy_vector.append((current_max[1], new_max_bound))
