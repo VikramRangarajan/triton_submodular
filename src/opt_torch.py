@@ -5,7 +5,7 @@ import math
 
 class FLF_GPU:
     def __init__(self, data: torch.Tensor):
-        data = data.cpu() # THIS LINE SPEEDS EVERYTHING UP GREATLY
+        # data = data.cpu() # THIS LINE SPEEDS EVERYTHING UP GREATLY
         self.device = data.device
         self.n, self.d = data.shape
         dist_matrix = torch.cdist(data, data, p=2)
@@ -26,6 +26,7 @@ class FLF_GPU:
         greedy_rewards = torch.empty(
             budget, device=self.device, dtype=self.sim_matrix.dtype
         )
+        all_indices = torch.arange(self.n, device=self.device, dtype=torch.long)
 
         # Calculate sample size for Stochastic Greedy
         # Formula: (N / K) * log(1 / epsilon)
@@ -35,10 +36,8 @@ class FLF_GPU:
         for i in range(budget):
             # --- 1. Random Sampling (GPU) ---
             # Get indices of available elements
-            available_indices = torch.nonzero(self.mask).squeeze()
-            # TODO: avoid nonzero?
+            available_indices = all_indices[self.mask]
 
-            # If we have fewer available items than sample_size, take all of them
             current_pool_size = available_indices.numel()
             perm = torch.randperm(current_pool_size, device=self.device)[:sample_size]
             candidates = available_indices[perm]
@@ -59,8 +58,7 @@ class FLF_GPU:
             gains = torch.sum(delta, dim=1)
 
             # --- 3. Selection (GPU) ---
-            best_arg_idx = torch.argmax(gains)
-            best_gain = gains[best_arg_idx]
+            best_gain, best_arg_idx = gains.max(0)
             best_global_idx = candidates[best_arg_idx]
 
             # --- 4. Update State (GPU) ---
@@ -77,20 +75,3 @@ class FLF_GPU:
             self.mask[best_global_idx] = False
 
         return greedy_indices, greedy_rewards
-
-
-# --- Usage ---
-if __name__ == "__main__":
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-
-    # 5000 points, 128 dimensions
-    data = torch.randn(5000, 128, device=device)
-
-    optimizer = FLF_Stochastic_GPU(data)
-
-    # Run stochastic greedy
-    # epsilon=0.01 provides a theoretical (1 - 1/e - epsilon) approximation
-    result = optimizer.maximize(budget=20, epsilon=0.01)
-
-    print(f"Selected {len(result)} items.")
-    print("First 5 selections:", result[:5])

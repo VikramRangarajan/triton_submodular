@@ -7,6 +7,22 @@ from time import perf_counter
 import torch
 
 
+def synchronize():
+    if torch.cuda.is_available():
+        torch.cuda.synchronize()
+    if torch.mps.is_available():
+        torch.mps.synchronize()
+
+
+def device():
+    if torch.cuda.is_available():
+        return torch.device("cuda")
+    elif torch.mps.is_available():
+        return torch.device("mps")
+    else:
+        return torch.device("cpu")
+
+
 def time(f):
     def wrapper(*args, **kwargs):
         init_times = []
@@ -71,8 +87,10 @@ def run_custom(
 ):
     t1 = perf_counter()
     obj = FLF(X)
+    synchronize()
     t2 = perf_counter()
     subset, _ = obj.maximize(subset_size, epsilon=0.1)
+    synchronize()
     t3 = perf_counter()
     sim = obj.sim_matrix.cpu().numpy()
     reward = objective(sim, subset.cpu().numpy())
@@ -80,10 +98,10 @@ def run_custom(
 
 
 if __name__ == "__main__":
-    N = 1024
-    D = 20
-    k = 20
-    X = torch.randn(N, D, device="mps")
+    N = 512
+    D = 200
+    k = 200
+    X = torch.randn(N, D, device=device())
     out, r1 = run_submodlib(
         X.cpu().numpy(), k, "dense", "euclidean", optimizer="StochasticGreedy"
     )
