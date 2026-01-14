@@ -26,9 +26,9 @@ def stochastic_greedy(
     """
     n = sim_matrix.shape[0]
     device = sim_matrix.device
-    current_max_sims = torch.empty(n, dtype=sim_matrix.dtype, device=device)
+    current_max_sims = torch.zeros(n, dtype=sim_matrix.dtype, device=device)
     greedy_indices = torch.empty(budget, device=device, dtype=torch.long)
-    greedy_rewards = torch.arange(budget, device=device, dtype=sim_matrix.dtype)
+    greedy_rewards = torch.empty(budget, device=device, dtype=sim_matrix.dtype)
     all_indices = torch.arange(n, device=device, dtype=torch.long)
 
     # Calculate sample size for Stochastic Greedy
