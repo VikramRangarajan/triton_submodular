@@ -1,10 +1,11 @@
-import numpy as np
-from submodlib.functions import FacilityLocationFunction
-from typing import Literal
-from src.opt_torch import FLF_GPU as FLF
-from scipy.spatial.distance import pdist, squareform
 from time import perf_counter
+from typing import Literal
+
+import numpy as np
 import torch
+from submodlib.functions import FacilityLocationFunction
+
+from src.opt_torch import FLF_GPU as FLF
 
 
 def synchronize():
@@ -113,8 +114,9 @@ if __name__ == "__main__":
     np.sort(i2)
 
     print(f"Matching Indices: {100 * (i1 == i2).mean():.4f}%")
+    all_match = (i1 == i2).all()
     print("All Match:", (i1 == i2).all())
     print("All Close:", np.allclose(v1, v2, atol=1e-5))
     relative_error = abs(r1 - r2) / r1
     print(f"Relative error: {relative_error:.4f}")
-    assert relative_error < 1e-3
+    assert all_match or relative_error < 1e-4

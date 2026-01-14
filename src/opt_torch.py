@@ -1,11 +1,10 @@
-import torch
 import numpy as np
-import math
+import torch
 
 
 class FLF_GPU:
     def __init__(self, data: torch.Tensor):
-        # data = data.cpu() # THIS LINE SPEEDS EVERYTHING UP GREATLY
+        # data = data.cpu()  # THIS LINE SPEEDS EVERYTHING UP GREATLY
         self.device = data.device
         self.n, self.d = data.shape
         dist_matrix = torch.cdist(data, data, p=2)
@@ -14,9 +13,11 @@ class FLF_GPU:
         self.current_max_sims = torch.zeros(
             self.n, dtype=self.sim_matrix.dtype, device=self.device
         )
-        self.mask = torch.ones(self.n, dtype=torch.bool, device=self.device)
 
-    def maximize(self, budget: int, epsilon: float = 0.1) -> list[tuple[int, float]]:
+    @torch.compile(mode="reduce-overhead")
+    def maximize(
+        self, budget: int, epsilon: float = 0.1
+    ) -> tuple[torch.Tensor, torch.Tensor]:
         """
         budget: Number of items to select.
         epsilon: Error tolerance parameter. determines sample size.
@@ -27,6 +28,11 @@ class FLF_GPU:
             budget, device=self.device, dtype=self.sim_matrix.dtype
         )
         all_indices = torch.arange(self.n, device=self.device, dtype=torch.long)
+        swaps = torch.empty((budget, 2, 2), device=self.device, dtype=torch.long)
+        _range = torch.arange(budget, device=self.device, dtype=torch.long)
+        _range = torch.flip(_range, (0,))
+        swaps[:, 0, 0] = _range
+        swaps[:, 1, 1] = _range
 
         # Calculate sample size for Stochastic Greedy
         # Formula: (N / K) * log(1 / epsilon)
@@ -36,9 +42,13 @@ class FLF_GPU:
         for i in range(budget):
             # --- 1. Random Sampling (GPU) ---
             # Get indices of available elements
-            available_indices = all_indices[self.mask]
+            # available_indices = all_indices[self.mask]
+            last_idx = budget - i - 1
+            available_indices = all_indices[: last_idx + 1]
 
-            current_pool_size = available_indices.numel()
+            # current_pool_size = available_indices.numel()
+            current_pool_size = available_indices.shape[0]
+
             perm = torch.randperm(current_pool_size, device=self.device)[:sample_size]
             candidates = available_indices[perm]
 
@@ -72,6 +82,9 @@ class FLF_GPU:
             )
 
             # Remove selected from pool
-            self.mask[best_global_idx] = False
+            bgi = best_global_idx
+            swaps[i][0][1].copy_(bgi)
+            swaps[i][1][0].copy_(bgi)
+            all_indices[swaps[i][0]] = all_indices[swaps[i][1]]
 
         return greedy_indices, greedy_rewards
