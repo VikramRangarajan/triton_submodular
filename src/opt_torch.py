@@ -4,7 +4,7 @@ import torch
 
 class FLF_GPU:
     def __init__(self, data: torch.Tensor):
-        # data = data.cpu()  # THIS LINE SPEEDS EVERYTHING UP GREATLY
+        data = data.cpu()  # THIS LINE SPEEDS EVERYTHING UP GREATLY
         self.device = data.device
         self.n, self.d = data.shape
         dist_matrix = torch.cdist(data, data, p=2)
@@ -15,7 +15,7 @@ class FLF_GPU:
         return stochastic_greedy(self.sim_matrix, budget, epsilon)
 
 
-@torch.compile(mode="max-autotune", fullgraph=True)
+# @torch.compile(mode="max-autotune", fullgraph=True)
 def stochastic_greedy(
     sim_matrix: torch.Tensor, budget: int, epsilon: float = 0.1
 ) -> tuple[torch.Tensor, torch.Tensor]:
@@ -26,15 +26,10 @@ def stochastic_greedy(
     """
     n = sim_matrix.shape[0]
     device = sim_matrix.device
-    current_max_sims = torch.zeros(n, dtype=sim_matrix.dtype, device=device)
+    current_max_sims = torch.empty(n, dtype=sim_matrix.dtype, device=device)
     greedy_indices = torch.empty(budget, device=device, dtype=torch.long)
-    greedy_rewards = torch.empty(budget, device=device, dtype=sim_matrix.dtype)
+    greedy_rewards = torch.arange(budget, device=device, dtype=sim_matrix.dtype)
     all_indices = torch.arange(n, device=device, dtype=torch.long)
-    swaps = torch.empty((budget, 2, 2), device=device, dtype=torch.long)
-    _range = torch.arange(budget, device=device, dtype=torch.long)
-    _range = torch.flip(_range, (0,))
-    swaps[:, 0, 0] = _range
-    swaps[:, 1, 1] = _range
 
     # Calculate sample size for Stochastic Greedy
     # Formula: (N / K) * log(1 / epsilon)
@@ -43,14 +38,9 @@ def stochastic_greedy(
     sample_size = max(1, min(sample_size, n))
     for i in range(budget):
         # --- 1. Random Sampling (GPU) ---
-        # Get indices of available elements
-        # available_indices = all_indices[self.mask]
-        last_idx = budget - i - 1
+        last_idx = n - i - 1
         available_indices = all_indices[: last_idx + 1]
-
-        # current_pool_size = available_indices.numel()
         current_pool_size = available_indices.shape[0]
-
         perm = torch.randperm(current_pool_size, device=device)[:sample_size]
         candidates = available_indices[perm]
 
@@ -64,7 +54,7 @@ def stochastic_greedy(
         # We broadcast current_max_sims (1, N) across cand_rows (S, N)
 
         # delta shape: (Sample_Size, N)
-        delta = torch.clamp(cand_rows - current_max_sims.unsqueeze(0), min=0)
+        delta = torch.clamp(cand_rows - current_max_sims[None], min=0)
 
         # gains shape: (Sample_Size,)
         gains = torch.sum(delta, dim=1)
@@ -72,7 +62,7 @@ def stochastic_greedy(
         # --- 3. Selection (GPU) ---
         best_gain, best_arg_idx = gains.max(0)
         # best_global_idx = candidates[best_arg_idx]
-        best_global_idx = torch.index_select(candidates, 0, best_arg_idx)
+        best_global_idx = candidates[best_arg_idx]
 
         # --- 4. Update State (GPU) ---
         greedy_indices[i] = best_global_idx
@@ -80,14 +70,10 @@ def stochastic_greedy(
 
         # Update the max similarity vector
         # We compare the current max vector with the newly selected row
-        current_max_sims = torch.max(
-            current_max_sims, sim_matrix[best_global_idx].squeeze()
-        )
+        current_max_sims = torch.max(current_max_sims, sim_matrix[best_global_idx])
 
         # Remove selected from pool
-        bgi = best_global_idx.squeeze()
-        swaps[i, 0, 1].copy_(bgi)
-        swaps[i, 1, 0].copy_(bgi)
-        all_indices[swaps[i][0]] = all_indices[swaps[i][1]]
+        bgi = best_global_idx.item()
+        all_indices[[bgi, last_idx]] = all_indices[[last_idx, bgi]]
 
     return greedy_indices, greedy_rewards

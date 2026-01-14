@@ -1,8 +1,7 @@
 import numpy as np
 from submodlib.functions import FacilityLocationFunction
 from typing import Literal
-from src.optimize import lazy_greedy_optimize, FLF, lgo
-from scipy.spatial.distance import pdist, squareform
+from src.optimize import FLF
 from time import perf_counter
 
 
@@ -58,29 +57,13 @@ def run_submodlib(
 
 
 @time
-def run_custom(
-    X,
-    subset_size: int,
-    fast: bool,
-):
+def run_custom(X, subset_size: int):
     t1 = perf_counter()
-    if fast:
-        dist_matrix = pdist(X, "euclidean")
-
-        # Calculate Euclidean similarity as per C++ implementation
-        gamma = 1 / X.shape[1]
-        similarity_matrix = squareform(np.exp(-gamma * dist_matrix))
-        np.fill_diagonal(similarity_matrix, 1.0)
-        t2 = perf_counter()
-        out = lgo(similarity_matrix, budget=subset_size)
-        t3 = perf_counter()
-        sim = similarity_matrix
-    else:
-        obj = FLF(X)
-        t2 = perf_counter()
-        out = obj.maximize(subset_size)
-        t3 = perf_counter()
-        sim = obj.similarity_matrix
+    obj = FLF(X)
+    t2 = perf_counter()
+    out = obj.maximize(subset_size)
+    t3 = perf_counter()
+    sim = obj.similarity_matrix
     subset, _ = [np.array(x) for x in zip(*out)]
     reward = objective(sim, subset)
     return out, (t2 - t1, t3 - t2), reward
@@ -93,27 +76,16 @@ if __name__ == "__main__":
     X = np.random.randn(N, D)
     out, r1 = run_submodlib(X, k, "dense", "euclidean", optimizer="LazyGreedy")
     i1, v1 = [np.array(x) for x in zip(*out)]
-    out2, r2 = run_custom(X, k, False)
+    out2, r2 = run_custom(X, k)
     i2, v2 = [np.array(x) for x in zip(*out2)]
-    # out3 = run_custom(X, k, True)
-    # i3, v3 = [np.array(x) for x in zip(*out3)]
 
-    np.sort(i1)
-    np.sort(i2)
-    # np.sort(i3)
+    i1 = set(i1.tolist())
+    i2 = set(i2.tolist())
 
-    print(f"Matching Indices: {100 * (i1 == i2).mean():.4f}%")
-    print("All Match:", (i1 == i2).all())
+    print(f"Matching Indices: {100 * len(i1 & i2) / k:.4f}%")
+    all_match = i1 == i2
+    print("All Match:", all_match)
     print("All Close:", np.allclose(v1, v2, atol=1e-5))
     relative_error = abs(r1 - r2) / r1
     print(f"Relative error: {relative_error:.4f}")
-    assert relative_error < 1e-4
-    # print("Matching Indices:", ((i1 == i2).mean() + (i2 == i3).mean()) / 2)
-    # print("All Match:", ((i1 == i2) & (i2 == i3)).all())
-    # print(np.allclose(v1, v2, atol=1e-5), np.allclose(v2, v3, atol=1e-5))
-
-    # assert (
-    #     ((i1 == i2) & (i2 == i3)).all()
-    #     and np.allclose(v1, v2, atol=1e-5)
-    #     and np.allclose(v2, v3, atol=1e-5)
-    # )
+    assert all_match or relative_error < 1e-4

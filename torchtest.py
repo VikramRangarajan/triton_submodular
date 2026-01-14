@@ -81,41 +81,37 @@ def run_submodlib(
 
 
 @time
-def run_custom(
-    X,
-    subset_size: int,
-    fast: bool,
-):
+def run_custom(X, subset_size: int):
     t1 = perf_counter()
     obj = FLF(X)
     synchronize()
     t2 = perf_counter()
-    subset, _ = obj.maximize(subset_size, epsilon=0.1)
+    out = obj.maximize(subset_size, epsilon=0.1)
     synchronize()
     t3 = perf_counter()
     sim = obj.sim_matrix.cpu().numpy()
-    reward = objective(sim, subset.cpu().numpy())
+    reward = objective(sim, out[0].cpu().numpy())
     return out, (t2 - t1, t3 - t2), reward
 
 
 if __name__ == "__main__":
-    N = 512
-    D = 200
-    k = 200
+    N = 128
+    D = 2048
+    k = 64
     X = torch.randn(N, D, device=device())
     out, r1 = run_submodlib(
         X.cpu().numpy(), k, "dense", "euclidean", optimizer="StochasticGreedy"
     )
     i1, v1 = [np.array(x) for x in zip(*out)]
-    out2, r2 = run_custom(X, k, False)
-    i2, v2 = [np.array(x) for x in zip(*out2)]
+    out2, r2 = run_custom(X, k)
+    i2, v2 = out2
 
-    np.sort(i1)
-    np.sort(i2)
+    i1 = set(i1.tolist())
+    i2 = set(i2.tolist())
 
-    print(f"Matching Indices: {100 * (i1 == i2).mean():.4f}%")
-    all_match = (i1 == i2).all()
-    print("All Match:", (i1 == i2).all())
+    print(f"Matching Indices: {100 * len(i1 & i2) / k:.4f}%")
+    all_match = i1 == i2
+    print("All Match:", all_match)
     print("All Close:", np.allclose(v1, v2, atol=1e-5))
     relative_error = abs(r1 - r2) / r1
     print(f"Relative error: {relative_error:.4f}")
