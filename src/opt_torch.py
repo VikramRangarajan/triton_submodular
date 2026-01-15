@@ -41,8 +41,9 @@ def stochastic_greedy(
         last_idx = n - i - 1
         available_indices = all_indices[: last_idx + 1]
         current_pool_size = available_indices.shape[0]
-        perm = torch.randperm(current_pool_size, device=device)[:sample_size]
-        candidates = available_indices[perm]
+        # perm = torch.randperm(current_pool_size, device=device)[:sample_size]
+        # candidates = available_indices[perm]
+        candidates = available_indices[:min(sample_size, current_pool_size)]
 
         # --- 2. Batch Gain Calculation (GPU) ---
         # Extract rows corresponding to candidates
