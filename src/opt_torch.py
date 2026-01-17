@@ -36,14 +36,15 @@ def stochastic_greedy(
     # We clip it between 1 and N
     sample_size = int((n / budget) * -np.log(epsilon))
     sample_size = max(1, min(sample_size, n))
+    gen = torch.Generator(device=sim_matrix.device).manual_seed(123)
     for i in range(budget):
         # --- 1. Random Sampling (GPU) ---
         last_idx = n - i - 1
-        available_indices = all_indices[: last_idx + 1]
-        current_pool_size = available_indices.shape[0]
-        # perm = torch.randperm(current_pool_size, device=device)[:sample_size]
-        # candidates = available_indices[perm]
-        candidates = available_indices[:min(sample_size, current_pool_size)]
+        current_pool_size = last_idx
+        perm = torch.randperm(current_pool_size, device=device, generator=gen)[
+            : min(sample_size, current_pool_size)
+        ]
+        candidates = all_indices[perm]
 
         # --- 2. Batch Gain Calculation (GPU) ---
         # Extract rows corresponding to candidates

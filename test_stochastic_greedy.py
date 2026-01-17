@@ -104,7 +104,6 @@ if __name__ == "__main__":
     np.random.seed(42)
     X = torch.randn(N, D, device=device()) * 10000
 
-
     print("Running reference (PyTorch) implementation...")
     ref_out, ref_reward = run_reference(X, k, epsilon)
     print("\nRunning CUDA implementation...")

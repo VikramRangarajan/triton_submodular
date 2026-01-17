@@ -33,7 +33,7 @@ def time(f):
             f(*args, **kwargs)
         for _ in range(10):
             result, (init_time, greedy_time), reward = f(*args, **kwargs)
-            rewards.append(result)
+            rewards.append(reward)
             init_times.append(init_time)
             greedy_times.append(greedy_time)
         mean_init = np.mean(init_times)
@@ -42,7 +42,7 @@ def time(f):
         print(
             f"Reward: {mean_reward:.4f}, Time taken: {mean_init:.4f} init, {mean_greedy:.4f} greedy, {mean_init + mean_greedy:.4f} total"
         )
-        return result, reward
+        return result, mean_reward
 
     return wrapper
 
