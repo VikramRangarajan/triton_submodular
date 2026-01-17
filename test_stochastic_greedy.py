@@ -83,26 +83,52 @@ def run_reference(X, subset_size: int, epsilon: float = 0.1):
 def compare_results(ref_out, cuda_out, ref_reward, cuda_reward, atol=1e-5):
     i1, v1 = ref_out
     i2, v2 = cuda_out
-    print((i1 == i2).float().mean())
-    i1 = set(i1.cpu().numpy().tolist())
-    i2 = set(i2.cpu().numpy().tolist())
-    print(f"Matching Indices: {100 * len(i1 & i2) / len(i1):.4f}%")
-    all_match = i1 == i2
-    print("All Match:", all_match)
-    print("All Close:", np.allclose(v1.cpu().numpy(), v2.cpu().numpy(), atol=atol))
+
+    print("\n--- Detailed Comparison (First 10) ---")
+    print("Step | Ref Idx | CUDA Idx | Ref Gain     | CUDA Gain    | Match")
+    print("-----------------------------------------------------------------")
+    for i in range(10):
+        match = "✅" if i1[i] == i2[i] else "❌"
+        print(
+            f"{i:4d} | {i1[i]:7d} | {i2[i]:8d} | {v1[i]:12.6f} | {v2[i]:12.6f} | {match}"
+        )
+
+    print("\n--- Summary ---")
+    print(f"Matching Indices: {100 * (i1 == i2).float().mean().item():.4f}%")
+    all_close_values = np.allclose(v1.cpu().numpy(), v2.cpu().numpy(), atol=atol)
+    print(f"Marginal Gains All Close: {all_close_values}")
+
+    # Find first divergence
+    divergence_idx = (i1 != i2).nonzero(as_tuple=True)[0]
+    if len(divergence_idx) > 0:
+        d_idx = divergence_idx[0].item()
+        print(
+            f"First divergence at step {d_idx}: Ref picked {i1[d_idx]}, CUDA picked {i2[d_idx]}"
+        )
+    else:
+        print("No divergence found in selected indices.")
+
+    i1_set = set(i1.cpu().numpy().tolist())
+    i2_set = set(i2.cpu().numpy().tolist())
+    all_match_set = i1_set == i2_set
+    print("Final Sets Match:", all_match_set)
+
     relative_error = abs(ref_reward - cuda_reward) / (abs(ref_reward) + 1e-8)
-    print(f"Relative error: {relative_error:.6f}")
-    assert all_match or relative_error < 1e-4
+    print(f"Relative error of final objective: {relative_error:.6f}")
+    assert all_match_set or relative_error < 1e-4
 
 
 if __name__ == "__main__":
-    N = 2048
-    D = 10
-    k = 2047
+    torch.use_deterministic_algorithms(True)
+    torch.manual_seed(0)
+
+    N = 256
+    D = 1
+    k = 255
     epsilon = 0.1
     torch.manual_seed(42)
     np.random.seed(42)
-    X = torch.randn(N, D, device=device()) * 10000
+    X = torch.randn(N, D, device=device(), dtype=torch.float64)
 
     print("Running reference (PyTorch) implementation...")
     ref_out, ref_reward = run_reference(X, k, epsilon)

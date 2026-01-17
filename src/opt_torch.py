@@ -1,4 +1,4 @@
-import numpy as np
+from math import log
 import torch
 
 
@@ -34,13 +34,13 @@ def stochastic_greedy(
     # Calculate sample size for Stochastic Greedy
     # Formula: (N / K) * log(1 / epsilon)
     # We clip it between 1 and N
-    sample_size = int((n / budget) * -np.log(epsilon))
+    sample_size = int((n / budget) * -log(epsilon))
     sample_size = max(1, min(sample_size, n))
     gen = torch.Generator(device=sim_matrix.device).manual_seed(123)
     for i in range(budget):
         # --- 1. Random Sampling (GPU) ---
-        last_idx = n - i - 1
-        current_pool_size = last_idx
+        current_pool_size = n - i
+        last_idx = current_pool_size - 1
         perm = torch.randperm(current_pool_size, device=device, generator=gen)[
             : min(sample_size, current_pool_size)
         ]
@@ -75,7 +75,7 @@ def stochastic_greedy(
         current_max_sims = torch.max(current_max_sims, sim_matrix[best_global_idx])
 
         # Remove selected from pool
-        bgi = best_global_idx.item()
-        all_indices[bgi] = all_indices[last_idx]
+        pos_in_pool = perm[best_arg_idx]
+        all_indices[pos_in_pool] = all_indices[last_idx]
 
     return greedy_indices, greedy_rewards

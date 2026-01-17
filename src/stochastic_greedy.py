@@ -21,22 +21,30 @@ def fused_stochastic_greedy_triton(
     n_range = tl.arange(0, triton.next_power_of_2(n))
     s_range = tl.arange(0, triton.next_power_of_2(sample_size))
     for i in range(budget):
-        last_idx = n - i - 1
+        current_pool_size = n - i
+        last_idx = current_pool_size - 1
         # Calculate marginal gains for every element in sample
         cur_max_sims_vec = tl.load(current_max_sims_ptr + n_range, mask=n_range < n)
-        true_sample_size = min(sample_size, last_idx + 1)
+        true_sample_size = min(sample_size, current_pool_size)
         for j in range(true_sample_size):
-            cand = tl.load(samples_ptr + i * sample_size + j)
-            cand = tl.load(indices_ptr + cand)
-            sim_vec = tl.load((sim_matrix_ptr + cand * n) + n_range, mask=n_range < n)
-            gain = tl.sum(tl.maximum(sim_vec - cur_max_sims_vec, 0.0), axis=0)
+            pos_in_pool = tl.load(samples_ptr + i * sample_size + j)
+            val_global = tl.load(indices_ptr + pos_in_pool)
+            sim_vec = tl.load(
+                (sim_matrix_ptr + val_global * n) + n_range, mask=n_range < n
+            )
+            gain = tl.sum(
+                tl.maximum(sim_vec - cur_max_sims_vec, 0.0),
+                axis=0,
+                dtype=tl.float64,
+            )
             tl.store(gains_ptr + j, gain)
 
         # Get the element which gave the best gains
         gains_vec = tl.load(gains_ptr + s_range, mask=s_range < true_sample_size)
+        gains_vec = tl.where(s_range < true_sample_size, gains_vec, -float("inf"))
         best = tl.argmax(gains_vec, axis=0)
-        global_best = tl.load(samples_ptr + i * sample_size + best)
-        global_best = tl.load(indices_ptr + global_best)
+        global_best_idx = tl.load(samples_ptr + i * sample_size + best)
+        global_best = tl.load(indices_ptr + global_best_idx)
 
         # Store the reward and index of best element
         tl.store(out_indices_ptr + i, global_best)
@@ -50,9 +58,9 @@ def fused_stochastic_greedy_triton(
         new_max_sims = tl.maximum(cur_max_sims_vec, best_sim_vec)
         tl.store(current_max_sims_ptr + n_range, new_max_sims, mask=n_range < n)
 
-        # Remove best from selection pool by swapping it with last element
+        # Remove best from selection pool by overwriting it with last element
         last_ind = tl.load(indices_ptr + last_idx)
-        tl.store(indices_ptr + global_best, last_ind)
+        tl.store(indices_ptr + global_best_idx, last_ind)
 
 
 def stochastic_greedy_cuda(sim_matrix: torch.Tensor, budget: int, epsilon: float = 0.1):
@@ -71,11 +79,17 @@ def stochastic_greedy_cuda(sim_matrix: torch.Tensor, budget: int, epsilon: float
     samples = []
     for i in range(budget):
         # Precompute samples without replacement
-        current_pool_size = n - i - 1
+        current_pool_size = n - i
         perm = torch.randperm(current_pool_size, device=dev, generator=gen)[
             : min(sample_size, current_pool_size)
         ]
-        padding = torch.empty(sample_size - perm.shape[0], device=dev, dtype=perm.dtype)
+        # Padding ensures a crash if there's an indexing error
+        padding = torch.full(
+            (sample_size - perm.shape[0],),
+            torch.iinfo(perm.dtype).max,
+            device=dev,
+            dtype=perm.dtype,
+        )
         samples.append(torch.cat([perm, padding]))
     samples = torch.stack(samples)
     fn(
