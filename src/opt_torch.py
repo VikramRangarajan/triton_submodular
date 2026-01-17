@@ -75,6 +75,6 @@ def stochastic_greedy(
 
         # Remove selected from pool
         bgi = best_global_idx.item()
-        all_indices[[bgi, last_idx]] = all_indices[[last_idx, bgi]]
+        all_indices[bgi] = all_indices[last_idx]
 
     return greedy_indices, greedy_rewards

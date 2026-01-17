@@ -95,9 +95,9 @@ def compare_results(ref_out, cuda_out, ref_reward, cuda_reward, atol=1e-5):
 
 
 if __name__ == "__main__":
-    N = 128
+    N = 512
     D = 2048
-    k = 64
+    k = 128
     epsilon = 0.1
     torch.manual_seed(42)
     np.random.seed(42)
@@ -107,7 +107,6 @@ if __name__ == "__main__":
     ref_out, ref_reward = run_reference(X, k, epsilon)
     print("\nRunning CUDA implementation...")
     cuda_out, cuda_reward = run_cuda(X, k, epsilon)
-    breakpoint()
 
     print("\nComparing results...")
     compare_results(ref_out, cuda_out, ref_reward, cuda_reward)
