@@ -1,7 +1,8 @@
-import torch
-import numpy as np
-from time import perf_counter
 import argparse
+from time import perf_counter
+
+import numpy as np
+import torch
 
 
 def synchronize():
@@ -32,14 +33,15 @@ def time(f):
         subsets = []
         for _ in range(3):
             f(*args, **kwargs)
-        for _ in range(10):
+        N = 10
+        for _ in range(N):
             (subset, values), (init_time, greedy_time), reward = f(*args, **kwargs)
             rewards.append(reward)
             init_times.append(init_time)
             greedy_times.append(greedy_time)
             subsets.append(subset)
 
-        for i in range(1, 10):
+        for i in range(1, N):
             if not (subsets[0] == subsets[i]).all():
                 print("NONDETERMINISM!!")
         mean_init = np.mean(init_times)

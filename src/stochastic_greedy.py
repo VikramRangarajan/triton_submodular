@@ -1,7 +1,8 @@
+from math import log
+
+import torch
 import triton
 import triton.language as tl
-import torch
-from math import log
 
 
 @triton.jit
@@ -18,6 +19,8 @@ def fused_stochastic_greedy_triton(
     budget: tl.constexpr,
 ):
     # Single-threaded version for testing
+    pid = tl.program_id(0)
+    pdim = tl.num_programs(0)
     n_range = tl.arange(0, triton.next_power_of_2(n))
     s_range = tl.arange(0, triton.next_power_of_2(sample_size))
     for i in range(budget):
@@ -26,7 +29,8 @@ def fused_stochastic_greedy_triton(
         # Calculate marginal gains for every element in sample
         cur_max_sims_vec = tl.load(current_max_sims_ptr + n_range, mask=n_range < n)
         true_sample_size = min(sample_size, current_pool_size)
-        for j in range(true_sample_size):
+
+        for j in range(pid, true_sample_size, pdim):
             pos_in_pool = tl.load(samples_ptr + i * sample_size + j)
             val_global = tl.load(indices_ptr + pos_in_pool)
             sim_vec = tl.load(
@@ -42,11 +46,7 @@ def fused_stochastic_greedy_triton(
         best = tl.argmax(gains_vec, axis=0)
         global_best_idx = tl.load(samples_ptr + i * sample_size + best)
         global_best = tl.load(indices_ptr + global_best_idx)
-
-        # Store the reward and index of best element
-        tl.store(out_indices_ptr + i, global_best)
         reward = tl.load(gains_ptr + best)
-        tl.store(rewards_out_ptr + i, reward)
 
         # Update the current max similarity vector
         best_sim_vec = tl.load(
@@ -54,6 +54,10 @@ def fused_stochastic_greedy_triton(
         )
         new_max_sims = tl.maximum(cur_max_sims_vec, best_sim_vec)
         tl.store(current_max_sims_ptr + n_range, new_max_sims, mask=n_range < n)
+
+        # Store the reward and index of best element
+        tl.store(out_indices_ptr + i, global_best)
+        tl.store(rewards_out_ptr + i, reward)
 
         # Remove best from selection pool by overwriting it with last element
         last_ind = tl.load(indices_ptr + last_idx)
