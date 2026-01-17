@@ -21,16 +21,18 @@ def fused_stochastic_greedy_triton(
     n_range = tl.arange(0, triton.next_power_of_2(n))
     s_range = tl.arange(0, triton.next_power_of_2(sample_size))
     for i in range(budget):
+        last_idx = n - i - 1
         # Calculate marginal gains for every element in sample
-        for j in range(sample_size):
+        cur_max_sims_vec = tl.load(current_max_sims_ptr + n_range, mask=n_range < n)
+        true_sample_size = min(sample_size, last_idx + 1)
+        for j in range(true_sample_size):
             cand = tl.load(candidates_ptr + j) # Get candidate index, 0<cand<n
             sim_vec = tl.load((sim_matrix_ptr + cand * n) + n_range, mask=n_range < n)
-            cur_max_sims_vec = tl.load(current_max_sims_ptr + n_range, mask=n_range < n)
             gain = tl.sum(tl.maximum(sim_vec - cur_max_sims_vec, 0.0), axis=0)
             tl.store(gains_ptr + j, gain)
 
         # Get the element which gave the best gains
-        gains_vec = tl.load(gains_ptr + s_range, mask=s_range < sample_size)
+        gains_vec = tl.load(gains_ptr + s_range, mask=s_range < true_sample_size)
         best = tl.argmax(gains_vec, axis=0)
         global_best = tl.load(candidates_ptr + best)
 
@@ -40,13 +42,11 @@ def fused_stochastic_greedy_triton(
         tl.store(rewards_out_ptr + i, reward)
 
         # Update the current max similarity vector
-        cur_max_sims_vec = tl.load(current_max_sims_ptr + n_range, mask=n_range < n)
         best_sim_vec = tl.load((sim_matrix_ptr + global_best * n) + n_range, mask=n_range < n)
         new_max_sims = tl.maximum(cur_max_sims_vec, best_sim_vec)
         tl.store(current_max_sims_ptr + n_range, new_max_sims, mask=n_range < n)
 
         # Remove best from selection pool by swapping it with last element
-        last_idx = n - i - 1
         last_ind = tl.load(indices_ptr + last_idx)
         tl.store(indices_ptr + global_best, last_ind)
 

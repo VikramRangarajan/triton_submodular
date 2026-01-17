@@ -83,6 +83,7 @@ def run_reference(X, subset_size: int, epsilon: float = 0.1):
 def compare_results(ref_out, cuda_out, ref_reward, cuda_reward, atol=1e-5):
     i1, v1 = ref_out
     i2, v2 = cuda_out
+    print((i1 == i2).float().mean())
     i1 = set(i1.cpu().numpy().tolist())
     i2 = set(i2.cpu().numpy().tolist())
     print(f"Matching Indices: {100 * len(i1 & i2) / len(i1):.4f}%")
@@ -95,13 +96,14 @@ def compare_results(ref_out, cuda_out, ref_reward, cuda_reward, atol=1e-5):
 
 
 if __name__ == "__main__":
-    N = 512
-    D = 2048
-    k = 128
+    N = 2048
+    D = 10
+    k = 2047
     epsilon = 0.1
     torch.manual_seed(42)
     np.random.seed(42)
-    X = torch.randn(N, D, device=device())
+    X = torch.randn(N, D, device=device()) * 10000
+
 
     print("Running reference (PyTorch) implementation...")
     ref_out, ref_reward = run_reference(X, k, epsilon)
