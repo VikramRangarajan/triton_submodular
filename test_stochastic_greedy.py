@@ -28,6 +28,7 @@ def time(f):
         init_times = []
         greedy_times = []
         rewards = []
+        subsets = []
         for _ in range(3):
             f(*args, **kwargs)
         for _ in range(10):
@@ -35,6 +36,10 @@ def time(f):
             rewards.append(reward)
             init_times.append(init_time)
             greedy_times.append(greedy_time)
+            subsets.append(subset)
+
+        for i in range(1, 10):
+            assert (subsets[0] == subsets[i]).all(), "NONDETERMINISM!!"
         mean_init = np.mean(init_times)
         mean_greedy = np.mean(greedy_times)
         mean_reward = np.mean(rewards)
@@ -123,12 +128,12 @@ if __name__ == "__main__":
     torch.manual_seed(0)
 
     N = 256
-    D = 1
-    k = 255
+    D = 10
+    k = 256
     epsilon = 0.1
     torch.manual_seed(42)
     np.random.seed(42)
-    X = torch.randn(N, D, device=device(), dtype=torch.float64)
+    X = torch.randn(N, D, device=device(), dtype=torch.float32)
 
     print("Running reference (PyTorch) implementation...")
     ref_out, ref_reward = run_reference(X, k, epsilon)

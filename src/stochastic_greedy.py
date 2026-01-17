@@ -32,16 +32,13 @@ def fused_stochastic_greedy_triton(
             sim_vec = tl.load(
                 (sim_matrix_ptr + val_global * n) + n_range, mask=n_range < n
             )
-            gain = tl.sum(
-                tl.maximum(sim_vec - cur_max_sims_vec, 0.0),
-                axis=0,
-                dtype=tl.float64,
-            )
+            gain = tl.sum(tl.maximum(sim_vec - cur_max_sims_vec, 0.0), axis=0)
             tl.store(gains_ptr + j, gain)
 
         # Get the element which gave the best gains
-        gains_vec = tl.load(gains_ptr + s_range, mask=s_range < true_sample_size)
-        gains_vec = tl.where(s_range < true_sample_size, gains_vec, -float("inf"))
+        gains_vec = tl.load(
+            gains_ptr + s_range, mask=s_range < true_sample_size, other=-float("inf")
+        )
         best = tl.argmax(gains_vec, axis=0)
         global_best_idx = tl.load(samples_ptr + i * sample_size + best)
         global_best = tl.load(indices_ptr + global_best_idx)
@@ -70,11 +67,11 @@ def stochastic_greedy_cuda(sim_matrix: torch.Tensor, budget: int, epsilon: float
     dt = sim_matrix.dtype
     current_max_sims = torch.zeros(n, device=dev, dtype=dt)
     indices = torch.arange(n, device=dev, dtype=torch.long)
-    out_indices = torch.empty(budget, device=dev, dtype=torch.long)
-    rewards_out = torch.empty(budget, device=dev, dtype=dt)
+    out_indices = torch.zeros(budget, device=dev, dtype=torch.long)
+    rewards_out = torch.zeros(budget, device=dev, dtype=dt)
     sample_size = int((n / budget) * -log(epsilon))
     sample_size = max(1, min(sample_size, n))
-    gains = torch.empty(sample_size, device=dev, dtype=dt)
+    gains = torch.zeros(sample_size, device=dev, dtype=dt)
     gen = torch.Generator(device=sim_matrix.device).manual_seed(123)
     samples = []
     for i in range(budget):
