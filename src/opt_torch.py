@@ -47,7 +47,9 @@ def stochastic_greedy(
         current_pool_size = n - i
         last_idx = current_pool_size - 1
         true_sample_size = min(sample_size, current_pool_size)
-        _, perm = unif_numbers[i, :current_pool_size].topk(true_sample_size, sorted=False)
+        _, perm = unif_numbers[i, :current_pool_size].topk(
+            true_sample_size, sorted=False
+        )
         candidates = all_indices[perm]
 
         # --- 2. Batch Gain Calculation (GPU) ---
@@ -67,7 +69,6 @@ def stochastic_greedy(
 
         # --- 3. Selection (GPU) ---
         best_gain, best_arg_idx = gains.max(0)
-        # best_global_idx = candidates[best_arg_idx]
         best_global_idx = candidates[best_arg_idx]
 
         # --- 4. Update State (GPU) ---

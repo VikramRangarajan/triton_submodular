@@ -25,77 +25,58 @@ def fused_stochastic_greedy_triton(
 
     for i in range(budget):
         current_pool_size = n - i
-        true_sample_size = tl.minimum(sample_size, current_pool_size)
-        # Compute gains for all samples (vector)
+        true_sample_size = min(sample_size, current_pool_size)
+        best_gain = -float("inf")
+        best_j = torch.iinfo(torch.long).max  # will crash on memory error
         for s_off in range(0, sample_size, BLOCK_S):
+            # Compute gains for all samples (vector)
             j = s_off + s_range
             j_mask = j < true_sample_size
 
             pos_in_pool = tl.load(samples_ptr + i * sample_size + j, mask=j_mask)
             val_global = tl.load(indices_ptr + pos_in_pool, mask=j_mask)
 
-            acc = tl.zeros([BLOCK_S], dtype=tl.float32)
+            gains_vec = tl.zeros([BLOCK_S], dtype=sim_matrix_ptr.dtype.element_ty)
 
             # reduction over n
             for n_off in range(0, n, BLOCK_N):
                 offs = n_off + n_range
                 n_mask = offs < n
 
-                cur_max = tl.load(current_max_sims_ptr + offs, mask=n_mask)
+                cur_max = tl.load(
+                    current_max_sims_ptr + offs, mask=n_mask, other=float("inf")
+                )
 
                 # Get chosen rows from sim matrix using tensor indexing
                 sim = tl.load(
                     sim_matrix_ptr + val_global[:, None] * n + offs[None, :],
                     mask=j_mask[:, None] & n_mask[None, :],
-                    other=0.0,
+                    other=-float("inf"),
                 )
 
-                acc += tl.sum(tl.maximum(sim - cur_max[None, :], 0.0), axis=1)
+                # sim's other is -inf and cur_max's other is inf so -inf-inf=-inf < 0 is never selected.
+                gains_vec += tl.sum(tl.maximum(sim - cur_max[None, :], 0.0), axis=1)
 
-            tl.store(gains_ptr + j, acc, mask=j_mask)
-
-        # Argmax over gains (vector reduction)
-        best_gain = -float("inf")
-        best_j = 0
-
-        for s_off in range(0, sample_size, BLOCK_S):
-            j = s_off + s_range
-            mask = j < true_sample_size
-
-            gains_vec = tl.load(
-                gains_ptr + j,
-                mask=mask,
-                other=-float("inf"),
+            # Argmax over gains (vector reduction)
+            block_best_gain, block_best_j = tl.max(
+                gains_vec, axis=0, return_indices=True
             )
-
-            block_best_gain = tl.max(gains_vec, axis=0)
-            is_best = gains_vec == block_best_gain
-            block_best_j = tl.sum(tl.where(is_best, j, 0), axis=0)
             update = block_best_gain > best_gain
             best_gain = tl.where(update, block_best_gain, best_gain)
-            best_j = tl.where(update, block_best_j, best_j)
+            best_j = tl.where(update, block_best_j + s_off, best_j)
 
         global_best_idx = tl.load(samples_ptr + i * sample_size + best_j)
         global_best = tl.load(indices_ptr + global_best_idx)
-        reward = best_gain
 
         # Update current_max_sims
         for n_off in range(0, n, BLOCK_N):
             offs = n_off + n_range
             mask = offs < n
-
             cur = tl.load(current_max_sims_ptr + offs, mask=mask)
-            best_sim = tl.load(
-                sim_matrix_ptr + global_best * n + offs,
-                mask=mask,
-            )
-            tl.store(
-                current_max_sims_ptr + offs,
-                tl.maximum(cur, best_sim),
-                mask=mask,
-            )
+            best_sim = tl.load(sim_matrix_ptr + global_best * n + offs, mask=mask)
+            tl.store(current_max_sims_ptr + offs, tl.maximum(cur, best_sim), mask=mask)
         tl.store(out_indices_ptr + i, global_best)
-        tl.store(rewards_out_ptr + i, reward)
+        tl.store(rewards_out_ptr + i, best_gain)
 
         last_idx = current_pool_size - 1
         last_ind = tl.load(indices_ptr + last_idx)
@@ -104,6 +85,8 @@ def fused_stochastic_greedy_triton(
 
 def stochastic_greedy_cuda(sim_matrix: torch.Tensor, budget: int, epsilon: float = 0.1):
     n = sim_matrix.shape[0]
+    assert 0 < budget <= n
+    assert 0 < epsilon < 1
     fn = fused_stochastic_greedy_triton[(1,)]
     dev = sim_matrix.device
     dt = sim_matrix.dtype
