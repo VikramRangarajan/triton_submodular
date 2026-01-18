@@ -115,22 +115,14 @@ def stochastic_greedy_cuda(sim_matrix: torch.Tensor, budget: int, epsilon: float
     sample_size = max(1, min(sample_size, n))
     gains = torch.zeros(sample_size, device=dev, dtype=dt)
     gen = torch.Generator(device=sim_matrix.device).manual_seed(123)
-    samples = []
-    for i in range(budget):
-        # Precompute samples without replacement
-        current_pool_size = n - i
-        perm = torch.randperm(current_pool_size, device=dev, generator=gen)[
-            : min(sample_size, current_pool_size)
-        ]
-        # Padding ensures a crash if there's an indexing error
-        padding = torch.full(
-            (sample_size - perm.shape[0],),
-            torch.iinfo(perm.dtype).max,
-            device=dev,
-            dtype=perm.dtype,
-        )
-        samples.append(torch.cat([perm, padding]))
-    samples = torch.stack(samples)
+    _, samples = (
+        torch.empty((budget, n), device=dev, dtype=dt)
+        .uniform_(0.1, 1, generator=gen)  # Uniform between eps and 1
+        .triu()  # Sets unavailable indices to 0, so 0 NEVER chosen (0 < eps from above)
+        .flip(1)  # triu gives it flipped, so we flip it back
+        # topk of independent uniform numbers gives uniform sampling w/o/r
+        .topk(sample_size, sorted=False)
+    )
     fn(
         sim_matrix,
         current_max_sims,

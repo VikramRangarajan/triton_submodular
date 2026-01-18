@@ -4,7 +4,7 @@ import torch
 
 class FLF_GPU:
     def __init__(self, data: torch.Tensor):
-        data = data.cpu()  # THIS LINE SPEEDS EVERYTHING UP GREATLY
+        # data = data.cpu()  # THIS LINE SPEEDS EVERYTHING UP GREATLY
         self.device = data.device
         self.n, self.d = data.shape
         dist_matrix = torch.cdist(data, data, p=2)
@@ -37,13 +37,17 @@ def stochastic_greedy(
     sample_size = int((n / budget) * -log(epsilon))
     sample_size = max(1, min(sample_size, n))
     gen = torch.Generator(device=sim_matrix.device).manual_seed(123)
+    unif_numbers = (
+        torch.empty((budget, n), device=device, dtype=sim_matrix.dtype)
+        .uniform_(0.1, 1, generator=gen)
+        .flip(1)  # So that we match up with the triton kernel (not necessary)
+    )
     for i in range(budget):
         # --- 1. Random Sampling (GPU) ---
         current_pool_size = n - i
         last_idx = current_pool_size - 1
-        perm = torch.randperm(current_pool_size, device=device, generator=gen)[
-            : min(sample_size, current_pool_size)
-        ]
+        true_sample_size = min(sample_size, current_pool_size)
+        _, perm = unif_numbers[i, :current_pool_size].topk(true_sample_size, sorted=False)
         candidates = all_indices[perm]
 
         # --- 2. Batch Gain Calculation (GPU) ---
