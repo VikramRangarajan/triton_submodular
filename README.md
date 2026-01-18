@@ -4,8 +4,4 @@ This is a python-only implementation of the FLF from [submodlib](https://github.
 
 This uses numpy cdist to calculate the pairwise distances between points, which is much faster than submodlib. The lazy greedy optimizer is also implemented and is a 1:1 implementation of submodlib. The optimizer is slower, but the initialization here is much faster.
 
-There is currently a numba version, but it is slower than the pure python implementation.
-
-TODO: Benchmarks
-
-TODO: PyTorch implementation + GPU acceleration comparison
+There is a triton cuda kernel for FLF with the stochastic random algorithm. It outperforms submodlib in the similarity matrix creation (we use torch.cdist) and the greedy selection. On top of this, there is no h2d or d2h transfers making it suitable for deep learning and coreset selection.
