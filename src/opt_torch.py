@@ -89,7 +89,6 @@ def stochastic_greedy(
         # Remove selected from pool
         pos_in_pool = perm[best_arg_idx]
         all_indices.scatter_(0, pos_in_pool, all_indices[last_idx].clone())
-        # all_indices[pos_in_pool] = all_indices[last_idx]
 
     return greedy_indices, greedy_rewards
 
@@ -116,7 +115,7 @@ def lazy_greedy(
             * (sim_matrix[cur_max_idx] - current_max_sims).relu_().sum()
         )
 
-        if (new_max_bound >= max_heap.max()).item():
+        if (new_max_bound >= max_heap.max()).item():  # getting rid of d2h is hard here
             in_greedy_set = greedy_set[cur_max_idx]
             current_max_sims = (
                 1 - in_greedy_set
