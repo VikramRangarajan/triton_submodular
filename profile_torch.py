@@ -21,11 +21,14 @@ def device():
 
 
 if __name__ == "__main__":
-    x = torch.randn(512, 200, device=device())
+    N = 100
+    K = 10
+    D = 100
+    x = torch.randn(N, D, device=device())
 
     for i in range(10):
-        flf = FLF_GPU(x)
-        flf.maximize(200)
+        flf = FLF_GPU(x, "StochasticGreedy")
+        flf.maximize(K)
 
     synchronize()
 
@@ -39,8 +42,8 @@ if __name__ == "__main__":
         profile_memory=True,
         with_stack=True,
     ) as prof:
-        flf = FLF_GPU(x)
-        flf.maximize(200)
+        flf = FLF_GPU(x, "StochasticGreedy")
+        flf.maximize(K)
 
         synchronize()
 

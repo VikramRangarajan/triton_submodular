@@ -73,20 +73,23 @@ def stochastic_greedy(
         gains = torch.sum(delta, dim=1)
 
         # --- 3. Selection (GPU) ---
-        best_gain, best_arg_idx = gains.max(0)
+        best_gain, best_arg_idx = gains.max(
+            0, keepdim=True
+        )  # keepdim=True to prevent d2h
         best_global_idx = candidates[best_arg_idx]
 
         # --- 4. Update State (GPU) ---
-        greedy_indices[i] = best_global_idx
-        greedy_rewards[i] = best_gain
+        greedy_indices[i : i + 1] = best_global_idx  # slice to prevent d2h
+        greedy_rewards[i : i + 1] = best_gain
 
         # Update the max similarity vector
         # We compare the current max vector with the newly selected row
-        current_max_sims = torch.max(current_max_sims, sim_matrix[best_global_idx])
+        current_max_sims = torch.max(current_max_sims, sim_matrix[best_global_idx][0])
 
         # Remove selected from pool
         pos_in_pool = perm[best_arg_idx]
-        all_indices[pos_in_pool] = all_indices[last_idx]
+        all_indices.scatter_(0, pos_in_pool, all_indices[last_idx].clone())
+        # all_indices[pos_in_pool] = all_indices[last_idx]
 
     return greedy_indices, greedy_rewards
 
@@ -102,11 +105,12 @@ def lazy_greedy(
     greedy_rewards = torch.zeros(budget, dtype=dt, device=dev)
     greedy_set = torch.ones(n, dtype=dt, device=dev)  # 0 if in set, 1 if not
     max_heap: torch.Tensor = sim_matrix.relu().sum(axis=1)
+    neg_inf = torch.tensor(-torch.inf, device=dev, dtype=dt)
 
     idx = 0
     while budget > 0:
-        cur_max_idx = max_heap.argmax()
-        max_heap[cur_max_idx] = -float("inf")
+        cur_max_idx = max_heap.argmax(keepdim=True)  # keepdim=True to prevent d2h
+        max_heap[cur_max_idx] = neg_inf  # neg_inf on gpu to prevent h2d
         new_max_bound: float = (
             greedy_set[cur_max_idx]
             * (sim_matrix[cur_max_idx] - current_max_sims).relu_().sum()
