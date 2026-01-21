@@ -92,35 +92,39 @@ def stochastic_greedy(
 
 
 def lazy_greedy(
-    sim_matrix: torch.Tensor, budget: float
+    sim_matrix: torch.Tensor, budget: int
 ) -> tuple[torch.Tensor, torch.Tensor]:
     n = sim_matrix.shape[0]
     dev = sim_matrix.device
     dt = sim_matrix.dtype
     current_max_sims = torch.zeros(n, device=dev, dtype=dt)
-    greedy_indices = []
-    greedy_rewards = []
-    greedy_set = torch.ones(n, dtype=dt, device=dev) # 0 if in set, 1 if not
-    rem_budget: float = budget
+    greedy_indices = torch.zeros(budget, dtype=torch.long, device=dev)
+    greedy_rewards = torch.zeros(budget, dtype=dt, device=dev)
+    greedy_set = torch.ones(n, dtype=dt, device=dev)  # 0 if in set, 1 if not
     max_heap: torch.Tensor = sim_matrix.relu().sum(axis=1)
 
-    while rem_budget > 0:
+    idx = 0
+    while budget > 0:
         cur_max_idx = max_heap.argmax()
         max_heap[cur_max_idx] = -float("inf")
         new_max_bound: float = (
-            (greedy_set[cur_max_idx] * (sim_matrix[cur_max_idx] - current_max_sims).relu_().sum())
+            greedy_set[cur_max_idx]
+            * (sim_matrix[cur_max_idx] - current_max_sims).relu_().sum()
         )
 
         if (new_max_bound >= max_heap.max()).item():
             in_greedy_set = greedy_set[cur_max_idx]
-            current_max_sims = (1 - in_greedy_set) * current_max_sims + in_greedy_set * torch.maximum(
+            current_max_sims = (
+                1 - in_greedy_set
+            ) * current_max_sims + in_greedy_set * torch.maximum(
                 current_max_sims, sim_matrix[cur_max_idx]
             )
             greedy_set[cur_max_idx] = 0.0
 
-            greedy_indices.append(cur_max_idx)
-            greedy_rewards.append(new_max_bound)
-            rem_budget -= 1
+            greedy_indices[idx] = cur_max_idx
+            greedy_rewards[idx] = new_max_bound
+            idx += 1
+            budget -= 1
         else:
             max_heap[cur_max_idx] = new_max_bound
-    return torch.tensor(greedy_indices), torch.tensor(greedy_rewards)
+    return greedy_indices, greedy_rewards
