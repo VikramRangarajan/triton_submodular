@@ -95,28 +95,28 @@ def lazy_greedy(
     sim_matrix: torch.Tensor, budget: float
 ) -> tuple[torch.Tensor, torch.Tensor]:
     n = sim_matrix.shape[0]
-    current_max_sims = torch.zeros(n).to(sim_matrix)
+    dev = sim_matrix.device
+    dt = sim_matrix.dtype
+    current_max_sims = torch.zeros(n, device=dev, dtype=dt)
     greedy_indices = []
     greedy_rewards = []
-    greedy_set: set[int] = set()
+    greedy_set = torch.zeros(n, dtype=dt, device=dev)
     rem_budget: float = budget
     max_heap: torch.Tensor = sim_matrix.relu().sum(axis=1)
 
     while rem_budget > 0:
-        cur_max_idx = max_heap.argmax().item()
+        cur_max_idx = max_heap.argmax()
         max_heap[cur_max_idx] = -float("inf")
         new_max_bound: float = (
-            0
-            if cur_max_idx in greedy_set
-            else ((sim_matrix[cur_max_idx] - current_max_sims).relu_().sum()).item()
+            ((1 - greedy_set[cur_max_idx]) * (sim_matrix[cur_max_idx] - current_max_sims).relu_().sum())
         )
 
-        if new_max_bound >= max_heap.max().item():
-            if cur_max_idx not in greedy_set:
-                current_max_sims = torch.maximum(
-                    current_max_sims, sim_matrix[cur_max_idx]
-                )
-            greedy_set.add(cur_max_idx)
+        if (new_max_bound >= max_heap.max()).item():
+            in_greedy_set = greedy_set[cur_max_idx]
+            current_max_sims = in_greedy_set * current_max_sims + (1 - in_greedy_set) * torch.maximum(
+                current_max_sims, sim_matrix[cur_max_idx]
+            )
+            greedy_set[cur_max_idx] = 1.0
 
             greedy_indices.append(cur_max_idx)
             greedy_rewards.append(new_max_bound)
