@@ -59,7 +59,6 @@ def run_gpu(X, subset_size: int):
     out = obj.maximize(subset_size, epsilon=0.1)
     synchronize()
     t3 = perf_counter()
-    out = (out[0].cpu().numpy(), out[1].cpu().numpy())
     return out, (t2 - t1, t3 - t2)
 
 
@@ -78,4 +77,4 @@ if __name__ == "__main__":
     out2 = run_numpy(X, k)
     out3 = run_gpu(X, k)
 
-    compare_results(**{"submodlib": out, "numpy": out2, "gpu": out3})
+    compare_results(submodlib=out, numpy=out2, torch=out3)

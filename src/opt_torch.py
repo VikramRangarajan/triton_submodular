@@ -94,7 +94,6 @@ def stochastic_greedy(
 def lazy_greedy(
     sim_matrix: torch.Tensor, budget: float
 ) -> tuple[torch.Tensor, torch.Tensor]:
-
     n = sim_matrix.shape[0]
     current_max_sims = torch.zeros(n).to(sim_matrix)
     greedy_indices = []

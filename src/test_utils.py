@@ -24,6 +24,10 @@ def time(f):
         print(
             f"Time taken: {mean_init:.4f} init, {mean_greedy:.4f} greedy, {mean_init + mean_greedy:.4f} total"
         )
+        if isinstance(subset, torch.Tensor):
+            subset = subset.cpu().numpy()
+        if isinstance(values, torch.Tensor):
+            values = values.cpu().numpy()
         return (subset, values)
 
     return wrapper
