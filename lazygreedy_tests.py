@@ -2,7 +2,7 @@ import numpy as np
 from submodlib.functions import FacilityLocationFunction
 from typing import Literal
 from src.optimize import FLF
-from src.opt_torch import FLF_GPU
+from src.opt_torch import FLF_GPU, OptimizerType
 from time import perf_counter
 import argparse
 import torch
@@ -50,10 +50,10 @@ def run_numpy(X, subset_size: int):
 
 
 @time
-def run_gpu(X, subset_size: int):
+def run_gpu(X, subset_size: int, opt: OptimizerType):
     X = torch.from_numpy(X).float().cuda()
     t1 = perf_counter()
-    obj = FLF_GPU(X, "LazyGreedy")
+    obj = FLF_GPU(X, opt)
     synchronize()
     t2 = perf_counter()
     out = obj.maximize(subset_size, epsilon=0.1)
@@ -75,6 +75,7 @@ if __name__ == "__main__":
     X = np.random.randn(N, D)
     out = run_submodlib(X, k, "dense", "euclidean", optimizer="LazyGreedy")
     out2 = run_numpy(X, k)
-    out3 = run_gpu(X, k)
+    out3 = run_gpu(X, k, "LazyGreedy")
+    out4 = run_gpu(X, k, "LazyGreedyTriton")
 
-    compare_results(submodlib=out, numpy=out2, torch=out3)
+    compare_results(submodlib=out, numpy=out2, torch=out3, triton=out4)

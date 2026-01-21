@@ -1,22 +1,31 @@
 from math import log
 import torch
+from .lazy_greedy import lazy_greedy_cuda
+from typing import Literal
+
+OptimizerType = Literal["StochasticGreedy", "LazyGreedy", "LazyGreedyTriton"]
 
 
 class FLF_GPU:
-    def __init__(self, data: torch.Tensor, optimizer="StochasticGreedy"):
-        # data = data.cpu()  # THIS LINE SPEEDS EVERYTHING UP GREATLY
+    def __init__(
+        self,
+        data: torch.Tensor,
+        optimizer: OptimizerType = "StochasticGreedy",
+    ):
         self.device = data.device
         self.n, self.d = data.shape
         dist_matrix = torch.cdist(data, data, p=2)
         gamma = 1.0 / self.d
         self.sim_matrix = torch.exp(-gamma * dist_matrix)
-        self.optimizer = optimizer
+        self.optimizer: OptimizerType = optimizer
 
     def maximize(self, budget: int, epsilon: float = 0.1):
         if self.optimizer == "StochasticGreedy":
             return stochastic_greedy(self.sim_matrix, budget, epsilon)
         elif self.optimizer == "LazyGreedy":
             return lazy_greedy(self.sim_matrix, budget)
+        elif self.optimizer == "LazyGreedyTriton":
+            return lazy_greedy_cuda(self.sim_matrix, budget)
         else:
             raise ValueError(f"Unknown optimizer: {self.optimizer}")
 

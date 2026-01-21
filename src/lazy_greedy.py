@@ -1,4 +1,3 @@
-
 import torch
 import triton
 import triton.language as tl
@@ -18,7 +17,9 @@ def fused_lazy_greedy_triton(
 ):
     n_range = tl.arange(0, BLOCK_N)
     idx = 0
-    while budget > 0:
+    remaining_budget = budget
+    while remaining_budget > 0:
+        tl.device_print("remaining budget:", remaining_budget)
         # First, do a blocked argmax over the max heap
         cur_max = -float("inf")
         cur_max_idx = torch.iinfo(torch.long).max  # will crash on memory error
@@ -26,7 +27,7 @@ def fused_lazy_greedy_triton(
             n_idx = n_range + n_off
             n_mask = n_idx < n
             heap_block = tl.load(max_heap_ptr + n_idx, mask=n_mask)
-            cur_max_block, cur_max_idx_block = tl.max(heap_block, return_indices=True)
+            cur_max_block, cur_max_idx_block = tl.max(heap_block, axis=0, return_indices=True)
             cur_max_idx_block += n_off
             update = cur_max_block > cur_max
             cur_max = tl.where(update, cur_max_block, cur_max)
@@ -80,7 +81,7 @@ def fused_lazy_greedy_triton(
             tl.store(out_indices_ptr + idx, cur_max_idx)
             tl.store(rewards_out_ptr + idx, new_max_bound)
             idx += 1
-            budget -= 1
+            remaining_budget -= 1
         else:
             tl.store(max_heap_ptr + cur_max_idx, new_max_bound)
 
