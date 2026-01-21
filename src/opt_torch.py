@@ -94,7 +94,6 @@ def stochastic_greedy(
 def lazy_greedy(
     sim_matrix: torch.Tensor, budget: float
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    import heapq
 
     n = sim_matrix.shape[0]
     current_max_sims = torch.zeros(n).to(sim_matrix)
@@ -102,24 +101,18 @@ def lazy_greedy(
     greedy_rewards = []
     greedy_set: set[int] = set()
     rem_budget: float = budget
-    max_heap: list[tuple[float, int]] = []
-    for elem in range(n):
-        heapq.heappush(
-            max_heap,
-            (-(sim_matrix[elem] - current_max_sims).relu_().sum().item(), elem),
-        )
+    max_heap: torch.Tensor = sim_matrix.relu().sum(axis=1)
 
     while rem_budget > 0:
-        current_max = heapq.heappop(max_heap)
-        current_max = (-current_max[0], current_max[1])
-        cur_max_gain, cur_max_idx = current_max
+        cur_max_idx = max_heap.argmax().item()
+        max_heap[cur_max_idx] = -float("inf")
         new_max_bound: float = (
             0
             if cur_max_idx in greedy_set
-            else -((sim_matrix[cur_max_idx] - current_max_sims).relu_().sum()).item()
+            else ((sim_matrix[cur_max_idx] - current_max_sims).relu_().sum()).item()
         )
 
-        if new_max_bound >= -max_heap[0][0]:
+        if new_max_bound >= max_heap.max().item():
             if cur_max_idx not in greedy_set:
                 current_max_sims = torch.maximum(
                     current_max_sims, sim_matrix[cur_max_idx]
@@ -130,5 +123,5 @@ def lazy_greedy(
             greedy_rewards.append(new_max_bound)
             rem_budget -= 1
         else:
-            heapq.heappush(max_heap, (-new_max_bound, cur_max_idx))
+            max_heap[cur_max_idx] = new_max_bound
     return torch.tensor(greedy_indices), torch.tensor(greedy_rewards)
