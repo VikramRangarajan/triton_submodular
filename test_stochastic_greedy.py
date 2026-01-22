@@ -1,6 +1,6 @@
 import argparse
 from time import perf_counter
-
+from src.opt_torch import FLF_GPU
 import numpy as np
 import torch
 from src.test_utils import synchronize, device, time, compare_results
@@ -8,14 +8,11 @@ from src.test_utils import synchronize, device, time, compare_results
 
 @time
 def run_triton(X, subset_size: int, epsilon: float = 0.1):
-    from src.stochastic_greedy import stochastic_greedy_cuda
-
     t1 = perf_counter()
-    data = X.cpu()  # match reference
-    sim_matrix = torch.exp(-1.0 / data.shape[1] * torch.cdist(data, data, p=2))
+    obj = FLF_GPU(X, "StochasticGreedyTriton")
     synchronize()
     t2 = perf_counter()
-    out = stochastic_greedy_cuda(sim_matrix.to(device()), subset_size, epsilon)
+    out = obj.maximize(subset_size, epsilon=0.1)
     synchronize()
     t3 = perf_counter()
     return out, (t2 - t1, t3 - t2)
@@ -23,14 +20,11 @@ def run_triton(X, subset_size: int, epsilon: float = 0.1):
 
 @time
 def run_reference(X, subset_size: int, epsilon: float = 0.1):
-    from src.opt_torch import stochastic_greedy
-
     t1 = perf_counter()
-    data = X.cpu()
-    sim_matrix = torch.exp(-1.0 / data.shape[1] * torch.cdist(data, data, p=2))
+    obj = FLF_GPU(X, "StochasticGreedy")
     synchronize()
     t2 = perf_counter()
-    out = stochastic_greedy(sim_matrix.to(device()), subset_size, epsilon)
+    out = obj.maximize(subset_size, epsilon=0.1)
     synchronize()
     t3 = perf_counter()
     return out, (t2 - t1, t3 - t2)

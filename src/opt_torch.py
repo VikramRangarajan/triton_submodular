@@ -1,9 +1,12 @@
 from math import log
 import torch
 from .lazy_greedy import lazy_greedy_cuda
+from .stochastic_greedy import stochastic_greedy_cuda
 from typing import Literal
 
-OptimizerType = Literal["StochasticGreedy", "LazyGreedy", "LazyGreedyTriton"]
+OptimizerType = Literal[
+    "StochasticGreedy", "StochasticGreedyTriton", "LazyGreedy", "LazyGreedyTriton"
+]
 
 
 class FLF_GPU:
@@ -22,6 +25,8 @@ class FLF_GPU:
     def maximize(self, budget: int, epsilon: float = 0.1):
         if self.optimizer == "StochasticGreedy":
             return stochastic_greedy(self.sim_matrix, budget, epsilon)
+        elif self.optimizer == "StochasticGreedyTriton":
+            return stochastic_greedy_cuda(self.sim_matrix, budget, epsilon)
         elif self.optimizer == "LazyGreedy":
             return lazy_greedy(self.sim_matrix, budget)
         elif self.optimizer == "LazyGreedyTriton":
