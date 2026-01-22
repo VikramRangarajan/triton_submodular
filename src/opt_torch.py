@@ -1,8 +1,10 @@
 from math import log
+from typing import Literal
+
 import torch
+
 from .lazy_greedy import lazy_greedy_cuda
 from .stochastic_greedy import stochastic_greedy_cuda
-from typing import Literal
 
 OptimizerType = Literal[
     "StochasticGreedy", "StochasticGreedyTriton", "LazyGreedy", "LazyGreedyTriton"
@@ -14,12 +16,17 @@ class FLF_GPU:
         self,
         data: torch.Tensor,
         optimizer: OptimizerType = "StochasticGreedy",
+        sim_matrix: Literal["submodlib", "apricot"] = "submodlib",
     ):
         self.device = data.device
         self.n, self.d = data.shape
         dist_matrix = torch.cdist(data, data, p=2)
-        gamma = 1.0 / self.d
-        self.sim_matrix = torch.exp(-gamma * dist_matrix)
+        if sim_matrix == "submodlib":
+            gamma = 1.0 / self.d
+            self.sim_matrix = torch.exp(-gamma * dist_matrix)
+        else:
+            dist_matrix.square_()
+            self.sim_matrix = dist_matrix.max() - dist_matrix
         self.optimizer: OptimizerType = optimizer
 
     def maximize(self, budget: int, epsilon: float = 0.1):

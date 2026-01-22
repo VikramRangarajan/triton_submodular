@@ -1,21 +1,31 @@
 import heapq
-from scipy.spatial.distance import cdist
+from typing import Literal
+
 import numpy as np
+from scipy.spatial.distance import cdist
 
 
 class FLF:
-    def __init__(self, data: np.ndarray):
+    def __init__(
+        self,
+        data: np.ndarray,
+        sim_matrix: Literal["submodlib", "apricot"] = "submodlib",
+    ):
         # mode=dense, metric=euclidean, everything else default
         self.data = data
         self.n = self.data.shape[0]
         self.num_features = self.data.shape[1]
 
         # Calculate Euclidean distance
-        dist_matrix = cdist(self.data, self.data, "euclidean")
 
-        # Calculate Euclidean similarity as per C++ implementation
-        gamma = 1.0 / self.num_features if self.num_features > 0 else 1.0
-        self.similarity_matrix = np.exp(-gamma * dist_matrix)
+        if sim_matrix == "submodlib":
+            dist_matrix = cdist(self.data, self.data, "euclidean")
+            # Calculate Euclidean similarity as per C++ implementation
+            gamma = 1.0 / self.num_features if self.num_features > 0 else 1.0
+            self.similarity_matrix = np.exp(-gamma * dist_matrix)
+        else:
+            dist_matrix = cdist(self.data, self.data, "sqeuclidean")
+            self.similarity_matrix = dist_matrix.max() - dist_matrix
 
         self.similarity_with_nearest_in_effective_x = np.zeros(self.n)
 

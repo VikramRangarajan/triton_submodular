@@ -5,6 +5,7 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = "==3.9.*"
 dependencies = [
+    "apricot-select>=0.6.1",
     "ninja>=1.13.0",
     "numba>=0.60.0",
     "numpy>=2.0.2",
