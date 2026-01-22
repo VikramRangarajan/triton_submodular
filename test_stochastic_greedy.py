@@ -32,19 +32,21 @@ def run_reference(X, subset_size: int, epsilon: float = 0.1):
 
 if __name__ == "__main__":
     torch.use_deterministic_algorithms(True)
-    torch.manual_seed(0)
-    np.random.seed(0)
     parser = argparse.ArgumentParser(description="Stochastic Greedy Test")
     parser.add_argument("-n", type=int, default=256)
     parser.add_argument("-k", type=int, default=32)
     parser.add_argument("-e", type=float, default=0.1)
     parser.add_argument("-d", type=int, default=10)
+    parser.add_argument("-s", type=int, default=None)
     args = parser.parse_args()
 
     N = args.n
     D = args.d
     k = args.k
     epsilon = args.e
+    np.random.seed(args.s)
+    if args.s is not None:
+        torch.manual_seed(args.s)
     X = torch.randn(N, D, device=device(), dtype=torch.float32)
 
     ref_out = run_reference(X, k, epsilon)
