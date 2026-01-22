@@ -72,12 +72,10 @@ if __name__ == "__main__":
     N = args.n
     D = args.d
     k = args.k
-    np.random.seed(124)
     X = np.random.randn(N, D)
     out = run_submodlib(X, k, "dense", "euclidean", optimizer="LazyGreedy")
     out2 = run_numpy(X, k)
-    # out3 = run_gpu(X, k, "LazyGreedy")
-    out3 = out2
+    out3 = run_gpu(X, k, "LazyGreedy")
     out4 = run_gpu(X, k, "LazyGreedyTriton")
 
     compare_results(submodlib=out, numpy=out2, torch=out3, triton=out4)

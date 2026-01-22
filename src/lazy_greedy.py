@@ -48,7 +48,7 @@ def fused_lazy_greedy_triton(
     n_range = tl.arange(0, BLOCK_N)
     idx = 0
     remaining_budget = budget
-    upper_bound = 8 * n * budget
+    upper_bound = n * budget
     for i in range(upper_bound):
         if remaining_budget > 0:
             cur_max, cur_max_idx = block_argmax(max_heap_ptr, n, BLOCK_N)
@@ -68,7 +68,7 @@ def fused_lazy_greedy_triton(
             new_max_bound *= tl.load(greedy_set_ptr + cur_max_idx)
             cur_max = block_max(max_heap_ptr, n, BLOCK_N)
 
-            if new_max_bound > cur_max:
+            if new_max_bound >= cur_max:
                 in_greedy_set = tl.load(greedy_set_ptr + cur_max_idx)
                 # update current_max_sims
                 for n_off in range(0, n, BLOCK_N):
@@ -107,7 +107,6 @@ def lazy_greedy_cuda(sim_matrix: torch.Tensor, budget: int):
     dt = sim_matrix.dtype
     current_max_sims = torch.zeros(n, device=dev, dtype=dt)
     out_indices = torch.zeros(budget, device=dev, dtype=torch.long)
-    out_indices[:] = -1
     rewards_out = torch.zeros(budget, device=dev, dtype=dt)
     max_heap = sim_matrix.relu().sum(axis=1)
     greedy_set = torch.ones(n, dtype=dt, device=dev)
