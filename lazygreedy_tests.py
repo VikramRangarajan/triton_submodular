@@ -67,11 +67,13 @@ if __name__ == "__main__":
     parser.add_argument("-n", type=int, default=256)
     parser.add_argument("-k", type=int, default=32)
     parser.add_argument("-d", type=int, default=10)
+    parser.add_argument("-s", type=int, default=None)
     args = parser.parse_args()
 
     N = args.n
     D = args.d
     k = args.k
+    np.random.seed(args.s)
     X = np.random.randn(N, D)
     out = run_submodlib(X, k, "dense", "euclidean", optimizer="LazyGreedy")
     out2 = run_numpy(X, k)

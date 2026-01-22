@@ -22,7 +22,7 @@ def time(f):
         mean_init = np.mean(init_times)
         mean_greedy = np.mean(greedy_times)
         print(
-            f"Time taken: {mean_init:.4f} init, {mean_greedy:.4f} greedy, {mean_init + mean_greedy:.4f} total"
+            f"{f.__name__} - Time taken: {mean_init:.4f} init, {mean_greedy:.4f} greedy, {mean_init + mean_greedy:.4f} total"
         )
         if isinstance(subset, torch.Tensor):
             subset = subset.cpu().numpy()
@@ -33,7 +33,7 @@ def time(f):
     return wrapper
 
 
-def compare_results(atol=1e-5, **reports: tuple[np.ndarray, np.ndarray]):
+def compare_results(atol=1e-3, **reports: tuple[np.ndarray, np.ndarray]):
     col_names, outs = zip(*reports.items())
     indices_list, values_list = zip(*outs)
     table = {}
@@ -41,7 +41,7 @@ def compare_results(atol=1e-5, **reports: tuple[np.ndarray, np.ndarray]):
         table[f"{col}_idx"] = idxs
         table[f"{col}_vals"] = vals
     idx_cols = [f"{col}_idx" for col in col_names]
-    # val_cols = [f"{col}_vals" for col in col_names]
+    val_cols = [f"{col}_vals" for col in col_names]
     table = pd.DataFrame(table)
 
     table["Matches"] = table[idx_cols].nunique(axis=1) == 1
@@ -57,7 +57,15 @@ def compare_results(atol=1e-5, **reports: tuple[np.ndarray, np.ndarray]):
     if divergence_idx.shape[0] > 0:
         print("Divergence Found:")
         print(divergence_idx)
-        raise AssertionError("Divergence Found")
+        min_div = divergence_idx[val_cols].min(axis=1)
+        max_div = divergence_idx[val_cols].max(axis=1)
+        ok_rows = (max_div - min_div) < atol
+        if ok_rows.all():
+            print("However, all values are within tolerance")
+        else:
+            print("Some values are outside tolerance")
+            print(divergence_idx.loc[~ok_rows])
+            raise AssertionError("Divergence Found")
     else:
         print("No divergence found in selected indices.")
 

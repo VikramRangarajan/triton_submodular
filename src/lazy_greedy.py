@@ -59,9 +59,13 @@ def fused_lazy_greedy_triton(
                 n_idx = n_range + n_off
                 n_mask = n_idx < n
                 sim_block = tl.load(
-                    sim_matrix_ptr + cur_max_idx * n + n_idx, mask=n_mask, other=-torch.inf
+                    sim_matrix_ptr + cur_max_idx * n + n_idx,
+                    mask=n_mask,
+                    other=-torch.inf,
                 )
-                cur_max_sims_block = tl.load(current_max_sims_ptr + n_idx, mask=n_mask, other=torch.inf)
+                cur_max_sims_block = tl.load(
+                    current_max_sims_ptr + n_idx, mask=n_mask, other=torch.inf
+                )
                 new_max_bound += tl.sum(
                     tl.maximum(sim_block - cur_max_sims_block, 0.0), axis=0
                 )
