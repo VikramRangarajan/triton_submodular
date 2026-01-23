@@ -3,6 +3,3 @@ class BaseFunction:
         self.n = n
         self.device = device
         self.dtype = dtype
-
-    def get_similarity_matrix(self):
-        raise NotImplementedError

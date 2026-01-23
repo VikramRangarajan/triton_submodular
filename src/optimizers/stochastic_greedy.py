@@ -4,7 +4,6 @@ import torch
 from ..stochastic_greedy import stochastic_greedy_cuda
 
 
-# From src/opt_torch.py
 def stochastic_greedy(
     sim_matrix: torch.Tensor, budget: int, epsilon: float = 0.1
 ) -> tuple[torch.Tensor, torch.Tensor]:
@@ -59,7 +58,7 @@ class StochasticGreedy:
         self.epsilon = epsilon
 
     def maximize(self, budget: int) -> tuple[torch.Tensor, torch.Tensor]:
-        sim_matrix = self.function.get_similarity_matrix()
+        sim_matrix = self.function.sim_matrix
         return stochastic_greedy(sim_matrix, budget, self.epsilon)
 
 
@@ -69,6 +68,6 @@ class StochasticGreedyTriton:
         self.epsilon = epsilon
 
     def maximize(self, budget: int) -> tuple[torch.Tensor, torch.Tensor]:
-        sim_matrix = self.function.get_similarity_matrix()
+        sim_matrix = self.function.sim_matrix
         # NOTE: The triton kernel for stochastic greedy has not been refactored yet.
         return stochastic_greedy_cuda(sim_matrix, budget, self.epsilon)

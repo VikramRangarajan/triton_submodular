@@ -1,6 +1,7 @@
 import argparse
 from time import perf_counter
-from src.opt_torch import FLF_GPU
+from src.functions import FacilityLocation
+from src.optimizers import create_optimizer
 import torch
 from src.test_utils import synchronize, device, time, compare_results
 
@@ -8,10 +9,11 @@ from src.test_utils import synchronize, device, time, compare_results
 @time
 def run_triton(X, subset_size: int, epsilon: float = 0.1):
     t1 = perf_counter()
-    obj = FLF_GPU(X, "StochasticGreedyTriton")
+    obj = FacilityLocation(X, "submodlib")
+    optimizer = create_optimizer("StochasticGreedyTriton", obj, epsilon=0.1)
     synchronize()
     t2 = perf_counter()
-    out = obj.maximize(subset_size, epsilon=0.1)
+    out = optimizer.maximize(subset_size)
     synchronize()
     t3 = perf_counter()
     return out, (t2 - t1, t3 - t2)
@@ -20,17 +22,17 @@ def run_triton(X, subset_size: int, epsilon: float = 0.1):
 @time
 def run_reference(X, subset_size: int, epsilon: float = 0.1):
     t1 = perf_counter()
-    obj = FLF_GPU(X, "StochasticGreedy")
+    obj = FacilityLocation(X, "submodlib")
+    optimizer = create_optimizer("StochasticGreedy", obj, epsilon=0.1)
     synchronize()
     t2 = perf_counter()
-    out = obj.maximize(subset_size, epsilon=0.1)
+    out = optimizer.maximize(subset_size)
     synchronize()
     t3 = perf_counter()
     return out, (t2 - t1, t3 - t2)
 
 
 if __name__ == "__main__":
-    torch.use_deterministic_algorithms(True)
     parser = argparse.ArgumentParser(description="Stochastic Greedy Test")
     parser.add_argument("-n", type=int, default=256)
     parser.add_argument("-k", type=int, default=32)

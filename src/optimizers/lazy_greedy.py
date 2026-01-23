@@ -97,7 +97,7 @@ class LazyGreedyTriton:
             self.function.calculate_gains_triton, self.function.update_gains_triton
         )
 
-        sim_matrix = self.function.get_similarity_matrix()
+        sim_matrix = self.function.sim_matrix
         n = sim_matrix.shape[0]
         dev = sim_matrix.device
         dt = sim_matrix.dtype
@@ -168,5 +168,5 @@ class LazyGreedy:
         self.function = function
 
     def maximize(self, budget: int) -> tuple[torch.Tensor, torch.Tensor]:
-        sim_matrix = self.function.get_similarity_matrix()
+        sim_matrix = self.function.sim_matrix
         return lazy_greedy(sim_matrix, budget)
