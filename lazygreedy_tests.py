@@ -8,7 +8,6 @@ from apricot.functions import FacilityLocationSelection as FLF_Apricot
 from submodlib.functions import FacilityLocationFunction
 
 from src.opt_torch import FLF_GPU, OptimizerType
-from src.optimize import FLF
 from src.test_utils import compare_results, synchronize, time
 
 
@@ -52,17 +51,6 @@ def run_apricot(X, subset_size: int):
 
 
 @time
-def run_numpy(X, subset_size: int, sim_matrix_init):
-    t1 = perf_counter()
-    obj = FLF(X, sim_matrix_init)
-    t2 = perf_counter()
-    out = obj.maximize(subset_size)
-    t3 = perf_counter()
-    out = [np.array(x) for x in zip(*out)]
-    return out, (t2 - t1, t3 - t2)
-
-
-@time
 def run_gpu(X, subset_size: int, opt: OptimizerType, sim_matrix_init):
     X = torch.from_numpy(X).float().cuda()
     t1 = perf_counter()
@@ -91,16 +79,14 @@ if __name__ == "__main__":
 
     print("TESTING AGAINST SUBMODLIB")
     out1 = run_submodlib(X, k, "dense", "euclidean", optimizer="LazyGreedy")
-    out2 = run_numpy(X, k, "submodlib")
-    out3 = run_gpu(X, k, "LazyGreedy", "submodlib")
-    out4 = run_gpu(X, k, "LazyGreedyTriton", "submodlib")
+    out2 = run_gpu(X, k, "LazyGreedy", "submodlib")
+    out3 = run_gpu(X, k, "LazyGreedyTriton", "submodlib")
 
-    compare_results(submodlib=out1, numpy=out2, torch=out3, triton=out4)
+    compare_results(submodlib=out1, torch=out2, triton=out3)
 
     print("TESTING AGAINST APRICOT")
     out1 = run_apricot(X, k)
-    out2 = run_numpy(X, k, "apricot")
-    out3 = run_gpu(X, k, "LazyGreedy", "apricot")
-    out4 = run_gpu(X, k, "LazyGreedyTriton", "apricot")
+    out2 = run_gpu(X, k, "LazyGreedy", "apricot")
+    out3 = run_gpu(X, k, "LazyGreedyTriton", "apricot")
 
-    compare_results(apricot=out1, numpy=out2, torch=out3, triton=out4)
+    compare_results(apricot=out1, torch=out2, triton=out3)

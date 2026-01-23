@@ -1,7 +1,6 @@
 import argparse
 from time import perf_counter
 from src.opt_torch import FLF_GPU
-import numpy as np
 import torch
 from src.test_utils import synchronize, device, time, compare_results
 
@@ -44,7 +43,6 @@ if __name__ == "__main__":
     D = args.d
     k = args.k
     epsilon = args.e
-    np.random.seed(args.s)
     if args.s is not None:
         torch.manual_seed(args.s)
     X = torch.randn(N, D, device=device(), dtype=torch.float32)
