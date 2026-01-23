@@ -7,7 +7,8 @@ import torch
 from apricot.functions import FacilityLocationSelection as FLF_Apricot
 from submodlib.functions import FacilityLocationFunction
 
-from src.opt_torch import FLF_GPU, OptimizerType
+from src.functions import FacilityLocation
+from src.optimizers import OptimizerType, create_optimizer
 from src.test_utils import compare_results, synchronize, time
 
 
@@ -54,10 +55,11 @@ def run_apricot(X, subset_size: int):
 def run_gpu(X, subset_size: int, opt: OptimizerType, sim_matrix_init):
     X = torch.from_numpy(X).float().cuda()
     t1 = perf_counter()
-    obj = FLF_GPU(X, opt, sim_matrix_init)
+    func = FacilityLocation(X, sim_matrix_init)
+    optimizer = create_optimizer(opt, func, epsilon=0.1)
     synchronize()
     t2 = perf_counter()
-    out = obj.maximize(subset_size, epsilon=0.1)
+    out = optimizer.maximize(subset_size)
     synchronize()
     t3 = perf_counter()
     return out, (t2 - t1, t3 - t2)
