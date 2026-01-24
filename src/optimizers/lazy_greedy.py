@@ -41,7 +41,6 @@ def get_lazy_greedy_kernel(calculate_gains_fn, update_gains_fn):
     def _kernel(
         sim_matrix_ptr: tl.pointer_type,
         max_heap_ptr: tl.pointer_type,
-        greedy_set_ptr: tl.pointer_type,
         current_max_sims_ptr: tl.pointer_type,
         out_indices_ptr: tl.pointer_type,
         rewards_out_ptr: tl.pointer_type,
@@ -49,6 +48,7 @@ def get_lazy_greedy_kernel(calculate_gains_fn, update_gains_fn):
         budget: tl.constexpr,
         BLOCK_N: tl.constexpr,
     ):
+        dummy_ptr = max_heap_ptr
         idx = 0
         remaining_budget = budget
         upper_bound = n * budget  # A safe upper bound for iterations
@@ -59,27 +59,35 @@ def get_lazy_greedy_kernel(calculate_gains_fn, update_gains_fn):
                 tl.store(max_heap_ptr + cur_max_idx, -torch.inf)
 
                 new_max_bound = calculate_gains_fn(
-                    sim_matrix_ptr, cur_max_idx, current_max_sims_ptr, n, BLOCK_N
+                    sim_matrix_ptr,
+                    cur_max_idx,
+                    current_max_sims_ptr,
+                    dummy_ptr,
+                    n,
+                    n,
+                    BLOCK_N,
+                    BLOCK_N,
+                    1,
+                    0,
                 )
-                new_max_bound *= tl.load(greedy_set_ptr + cur_max_idx)
 
                 cur_max = block_max(max_heap_ptr, n, BLOCK_N)
 
                 if new_max_bound >= cur_max:
-                    in_greedy_set = tl.load(greedy_set_ptr + cur_max_idx)
 
                     # This is the critical change: only update if the item is not already in the greedy set.
                     # The update function itself is now generic.
-                    if in_greedy_set > 0:
-                        update_gains_fn(
-                            sim_matrix_ptr,
-                            cur_max_idx,
-                            current_max_sims_ptr,
-                            n,
-                            BLOCK_N,
-                        )
-
-                    tl.store(greedy_set_ptr + cur_max_idx, 0.0)
+                    # if in_greedy_set > 0:
+                    update_gains_fn(
+                        sim_matrix_ptr + n * cur_max_idx,
+                        current_max_sims_ptr,
+                        dummy_ptr,
+                        n,
+                        n,
+                        BLOCK_N,
+                        BLOCK_N,
+                        0,
+                    )
                     tl.store(out_indices_ptr + idx, cur_max_idx)
                     tl.store(rewards_out_ptr + idx, new_max_bound)
                     idx += 1
@@ -96,10 +104,10 @@ class LazyGreedyTriton:
 
     def maximize(self, budget: int) -> tuple[torch.Tensor, torch.Tensor]:
         lazy_greedy_kernel = get_lazy_greedy_kernel(
-            self.function.calculate_gains_triton, self.function.update_gains_triton
+            self.function.calculate_gains, self.function.update
         )
 
-        sim_matrix = self.function.sim_matrix
+        sim_matrix = self.function.data
         n = sim_matrix.shape[0]
         dev = sim_matrix.device
         dt = sim_matrix.dtype
@@ -108,12 +116,10 @@ class LazyGreedyTriton:
         out_indices = torch.zeros(budget, device=dev, dtype=torch.long)
         rewards_out = torch.zeros(budget, device=dev, dtype=dt)
         max_heap = sim_matrix.relu().sum(axis=1)
-        greedy_set = torch.ones(n, dtype=dt, device=dev)
 
         lazy_greedy_kernel[(1,)](
             sim_matrix,
             max_heap,
-            greedy_set,
             current_max_sims,
             out_indices,
             rewards_out,
@@ -134,7 +140,6 @@ def lazy_greedy(
     current_max_sims = torch.zeros(n, device=dev, dtype=dt)
     greedy_indices = torch.zeros(budget, dtype=torch.long, device=dev)
     greedy_rewards = torch.zeros(budget, dtype=dt, device=dev)
-    greedy_set = torch.ones(n, dtype=dt, device=dev)
     max_heap: torch.Tensor = sim_matrix.relu().sum(axis=1)
     neg_inf = torch.tensor(-torch.inf, device=dev, dtype=dt)
 
@@ -143,19 +148,11 @@ def lazy_greedy(
         cur_max_idx = max_heap.argmax(keepdim=True)
         max_heap[cur_max_idx] = neg_inf
         new_max_bound: float = (
-            greedy_set[cur_max_idx]
-            * (sim_matrix[cur_max_idx] - current_max_sims).relu_().sum()
+            (sim_matrix[cur_max_idx] - current_max_sims).relu_().sum()
         )
 
         if (new_max_bound >= max_heap.max()).item():
-            in_greedy_set = greedy_set[cur_max_idx]
-            current_max_sims = (
-                1 - in_greedy_set
-            ) * current_max_sims + in_greedy_set * torch.maximum(
-                current_max_sims, sim_matrix[cur_max_idx]
-            )
-            greedy_set[cur_max_idx] = 0.0
-
+            current_max_sims = torch.maximum(current_max_sims, sim_matrix[cur_max_idx])
             greedy_indices[idx] = cur_max_idx
             greedy_rewards[idx] = new_max_bound
             idx += 1
@@ -170,5 +167,5 @@ class LazyGreedy:
         self.function = function
 
     def maximize(self, budget: int) -> tuple[torch.Tensor, torch.Tensor]:
-        sim_matrix = self.function.sim_matrix
+        sim_matrix = self.function.data
         return lazy_greedy(sim_matrix, budget)
