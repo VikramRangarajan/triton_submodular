@@ -1,5 +1,5 @@
 from typing import Literal
-from ..functions.base import BaseFunction
+from ..functions.base import BaseFunction  # ty: ignore[unresolved-import]
 from .lazy_greedy import LazyGreedy, LazyGreedyTriton
 from .stochastic_greedy import StochasticGreedy, StochasticGreedyTriton
 

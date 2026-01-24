@@ -6,7 +6,7 @@ from functools import cache
 
 # Helper functions from original lazy_greedy.py
 @triton.jit
-def block_argmax(ptr: tl.pointer_type, n: tl.constexpr, block_size: tl.constexpr):
+def block_argmax(ptr, n: tl.constexpr, block_size: tl.constexpr):
     n_range = tl.arange(0, block_size)
     max_val = -torch.inf
     max_idx = torch.iinfo(torch.long).max
@@ -22,7 +22,7 @@ def block_argmax(ptr: tl.pointer_type, n: tl.constexpr, block_size: tl.constexpr
 
 
 @triton.jit
-def block_max(ptr: tl.pointer_type, n: tl.constexpr, block_size: tl.constexpr):
+def block_max(ptr, n: tl.constexpr, block_size: tl.constexpr):
     n_range = tl.arange(0, block_size)
     max_val = -torch.inf
     for n_off in range(0, n, block_size):
@@ -39,12 +39,12 @@ def block_max(ptr: tl.pointer_type, n: tl.constexpr, block_size: tl.constexpr):
 def get_lazy_greedy_kernel(calculate_gains_fn, update_gains_fn):
     @triton.jit
     def _kernel(
-        data_ptr: tl.pointer_type,
-        max_heap_ptr: tl.pointer_type,
-        current_values_ptr: tl.pointer_type,
-        max_values_ptr: tl.pointer_type,
-        out_indices_ptr: tl.pointer_type,
-        gains_out_ptr: tl.pointer_type,
+        data_ptr,
+        max_heap_ptr,
+        current_values_ptr,
+        max_values_ptr,
+        out_indices_ptr,
+        gains_out_ptr,
         n: tl.constexpr,
         d: tl.constexpr,
         budget: tl.constexpr,
@@ -168,16 +168,14 @@ def lazy_greedy(
     current_max_sims = torch.zeros(n, device=dev, dtype=dt)
     greedy_indices = torch.zeros(budget, dtype=torch.long, device=dev)
     greedy_rewards = torch.zeros(budget, dtype=dt, device=dev)
-    max_heap: torch.Tensor = sim_matrix.relu().sum(axis=1)
+    max_heap: torch.Tensor = sim_matrix.relu().sum(dim=1)
     neg_inf = torch.tensor(-torch.inf, device=dev, dtype=dt)
 
     idx = 0
     while budget > 0:
         cur_max_idx = max_heap.argmax(keepdim=True)
         max_heap[cur_max_idx] = neg_inf
-        new_max_bound: float = (
-            (sim_matrix[cur_max_idx] - current_max_sims).relu_().sum()
-        )
+        new_max_bound = (sim_matrix[cur_max_idx] - current_max_sims).relu_().sum()
 
         if (new_max_bound >= max_heap.max()).item():
             current_max_sims = torch.maximum(current_max_sims, sim_matrix[cur_max_idx])

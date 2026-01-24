@@ -12,13 +12,13 @@ import triton.language as tl
 def get_stochastic_greedy_kernel(calculate_gains_fn, update_gains_fn):
     @triton.jit
     def _kernel(
-        data_ptr: tl.pointer_type,
-        current_values_ptr: tl.pointer_type,
-        max_values_ptr: tl.pointer_type,
-        indices_ptr: tl.pointer_type,
-        out_indices_ptr: tl.pointer_type,
-        out_gains_ptr: tl.pointer_type,
-        samples_ptr: tl.pointer_type,
+        data_ptr,
+        current_values_ptr,
+        max_values_ptr,
+        indices_ptr,
+        out_indices_ptr,
+        out_gains_ptr,
+        samples_ptr,
         n: tl.constexpr,
         d: tl.constexpr,
         sample_size: tl.constexpr,

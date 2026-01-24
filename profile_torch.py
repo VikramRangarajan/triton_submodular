@@ -1,7 +1,8 @@
 import torch
 from torch.profiler import ProfilerActivity, profile
 
-from src.opt_torch import FLF_GPU
+from src.functions import FacilityLocation
+from src.optimizers import create_optimizer
 
 
 def synchronize():
@@ -27,8 +28,9 @@ if __name__ == "__main__":
     x = torch.randn(N, D, device=device())
 
     for i in range(10):
-        flf = FLF_GPU(x, "StochasticGreedy")
-        flf.maximize(K)
+        flf = FacilityLocation(x, "submodlib")
+        optimizer = create_optimizer("StochasticGreedyTriton", flf, epsilon=0.1)
+        optimizer.maximize(K)
 
     synchronize()
 
@@ -42,8 +44,9 @@ if __name__ == "__main__":
         profile_memory=True,
         with_stack=True,
     ) as prof:
-        flf = FLF_GPU(x, "StochasticGreedy")
-        flf.maximize(K)
+        flf = FacilityLocation(x, "submodlib")
+        optimizer = create_optimizer("StochasticGreedyTriton", flf, epsilon=0.1)
+        optimizer.maximize(K)
 
         synchronize()
 
