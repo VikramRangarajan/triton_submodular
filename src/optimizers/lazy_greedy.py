@@ -1,6 +1,7 @@
 import torch
 import triton
 import triton.language as tl
+from functools import cache
 
 
 # Helper functions from original lazy_greedy.py
@@ -34,6 +35,7 @@ def block_max(ptr: tl.pointer_type, n: tl.constexpr, block_size: tl.constexpr):
     return max_val
 
 
+@cache
 def get_lazy_greedy_kernel(calculate_gains_fn, update_gains_fn):
     @triton.jit
     def _kernel(
