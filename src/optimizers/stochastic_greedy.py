@@ -28,7 +28,6 @@ def get_stochastic_greedy_kernel(calculate_gains_fn, update_gains_fn):
         BLOCK_S: tl.constexpr,
         threshold: tl.constexpr,
     ):
-        n_range = tl.arange(0, BLOCK_N)
         s_range = tl.arange(0, BLOCK_S)
 
         for i in range(budget):
@@ -44,26 +43,19 @@ def get_stochastic_greedy_kernel(calculate_gains_fn, update_gains_fn):
                 pos_in_pool = tl.load(samples_ptr + i * sample_size + j, mask=j_mask)
                 val_global = tl.load(indices_ptr + pos_in_pool, mask=j_mask)
 
-                gains_vec = tl.zeros([BLOCK_S], dtype=data_ptr.dtype.element_ty)
-
-                # reduction over n
-                for n_off in range(0, n, BLOCK_N):
-                    offs = n_off + n_range
-                    n_mask = offs < n
-
-                    cur_max = tl.load(
-                        current_values_ptr + offs, mask=n_mask, other=float("inf")
-                    )
-
-                    # Get chosen rows from sim matrix using tensor indexing
-                    sim = tl.load(
-                        data_ptr + val_global[:, None] * n + offs[None, :],
-                        mask=j_mask[:, None] & n_mask[None, :],
-                        other=-float("inf"),
-                    )
-
-                    # sim's other is -inf and cur_max's other is inf so -inf-inf=-inf < 0 is never selected.
-                    gains_vec += tl.sum(tl.maximum(sim - cur_max[None, :], 0.0), axis=1)
+                gains_vec = calculate_gains_fn(
+                    data_ptr,
+                    val_global,
+                    val_global < n,
+                    current_values_ptr,
+                    max_values_ptr,
+                    n,
+                    d,
+                    BLOCK_N,
+                    BLOCK_D,
+                    BLOCK_S,
+                    threshold,
+                )
 
                 # Argmax over gains (vector reduction)
                 block_best_gain, block_best_j = tl.max(
@@ -76,15 +68,16 @@ def get_stochastic_greedy_kernel(calculate_gains_fn, update_gains_fn):
             global_best_idx = tl.load(samples_ptr + i * sample_size + best_j)
             global_best = tl.load(indices_ptr + global_best_idx)
 
-            # Update current_max_sims
-            for n_off in range(0, n, BLOCK_N):
-                offs = n_off + n_range
-                mask = offs < n
-                cur = tl.load(current_values_ptr + offs, mask=mask)
-                best_sim = tl.load(data_ptr + global_best * n + offs, mask=mask)
-                tl.store(
-                    current_values_ptr + offs, tl.maximum(cur, best_sim), mask=mask
-                )
+            update_gains_fn(
+                data_ptr + global_best * n,
+                current_values_ptr,
+                max_values_ptr,
+                n,
+                d,
+                BLOCK_N,
+                BLOCK_D,
+                threshold,
+            )
             tl.store(out_indices_ptr + i, global_best)
             tl.store(out_gains_ptr + i, best_gain)
 
