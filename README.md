@@ -26,6 +26,7 @@ There is a triton cuda kernel for FLF with the stochastic random algorithm. It o
 For the calculate_gains signature, we need:
 - Data (n x d ptr)
 - idxs (vector of indices)
+- idx_mask (since idxs is statically shaped)
 - current_values
 - max_values, an (n,) vector (for saturated coverage and graph cut)
 - constexprs: n, d, block_n, block_d, n_idx

@@ -56,6 +56,26 @@ def get_lazy_greedy_kernel(calculate_gains_fn, update_gains_fn):
         remaining_budget = budget
         upper_bound = n * budget  # A safe upper bound for iterations
 
+        n_range = tl.arange(0, BLOCK_N)
+        for n_off in range(0, n, BLOCK_N):
+            idxs = n_off + n_range
+            idx_mask = idxs < n
+            gains = calculate_gains_fn(
+                data_ptr,
+                idxs,
+                idx_mask,
+                current_values_ptr,
+                max_values_ptr,
+                n,
+                d,
+                BLOCK_N,
+                BLOCK_D,
+                BLOCK_N,
+                threshold,
+            )
+            tl.store(max_heap_ptr + idxs, gains, mask=idx_mask)
+
+
         for i in range(upper_bound):
             if remaining_budget > 0:
                 _, cur_max_idx = block_argmax(max_heap_ptr, n, BLOCK_N)
@@ -64,6 +84,7 @@ def get_lazy_greedy_kernel(calculate_gains_fn, update_gains_fn):
                 new_max_bound = calculate_gains_fn(
                     data_ptr,
                     cur_max_idx,
+                    cur_max_idx < n,
                     current_values_ptr,
                     max_values_ptr,
                     n,
@@ -72,7 +93,7 @@ def get_lazy_greedy_kernel(calculate_gains_fn, update_gains_fn):
                     BLOCK_D,
                     1,
                     threshold,
-                )
+                ).item()
 
                 cur_max = block_max(max_heap_ptr, n, BLOCK_N)
 
@@ -120,7 +141,7 @@ class LazyGreedyTriton:
         max_values = torch.zeros_like(current_values)
         out_indices = torch.zeros(budget, device=dev, dtype=torch.long)
         gains_out = torch.zeros(budget, device=dev, dtype=dt)
-        max_heap = sim_matrix.relu().sum(axis=1)
+        max_heap = torch.zeros_like(current_values)
 
         lazy_greedy_kernel[(1,)](
             sim_matrix,

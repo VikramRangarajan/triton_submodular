@@ -11,27 +11,28 @@ from .base import BaseFunction
 def _calculate_gains_triton(
     sim_matrix_ptr,
     idxs,
+    idx_mask,
     current_values,
     max_values,
     n: tl.constexpr,
     d: tl.constexpr,
     BLOCK_N: tl.constexpr,
     BLOCK_D: tl.constexpr,
-    N_IDX: tl.constexpr,
+    N_IDX,
     threshold: tl.constexpr,
 ):
-    new_max_bound = 0.0
+    new_max_bound = tl.zeros([N_IDX], dtype=sim_matrix_ptr.dtype.element_ty)
     n_range = tl.arange(0, BLOCK_N)
     for n_off in range(0, n, BLOCK_N):
         n_idx = n_range + n_off
         n_mask = n_idx < n
         sim_block = tl.load(
-            sim_matrix_ptr + idxs * n + n_idx, mask=n_mask, other=-torch.inf
+            sim_matrix_ptr + idxs[:, None] * n + n_idx[None, :], mask=idx_mask[:, None] & n_mask[None, :], other=-torch.inf
         )
         cur_max_sims_block = tl.load(
             current_values + n_idx, mask=n_mask, other=torch.inf
         )
-        new_max_bound += tl.sum(tl.maximum(sim_block - cur_max_sims_block, 0.0), axis=0)
+        new_max_bound += tl.sum(tl.maximum(sim_block - cur_max_sims_block, 0.0), axis=1)
     return new_max_bound
 
 
