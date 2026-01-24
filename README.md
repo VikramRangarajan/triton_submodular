@@ -41,3 +41,11 @@ For the update signature, we need:
 - threshold (for max coverage, do later)
 
 After, update should store the best_idx and best_gain in the output (probably won't be included) and make the best_idx invalid to choose afterward
+
+The kernel signature should have:
+- Data (n x d)
+- out_indices and out_gains (budget,) vectors.
+- current_values (n,) vector
+- max_values (n,) vector
+- Everything else
+- constexprs: n, d, budget, block_n, block_d, others

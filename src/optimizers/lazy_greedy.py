@@ -39,16 +39,19 @@ def block_max(ptr: tl.pointer_type, n: tl.constexpr, block_size: tl.constexpr):
 def get_lazy_greedy_kernel(calculate_gains_fn, update_gains_fn):
     @triton.jit
     def _kernel(
-        sim_matrix_ptr: tl.pointer_type,
+        data_ptr: tl.pointer_type,
         max_heap_ptr: tl.pointer_type,
-        current_max_sims_ptr: tl.pointer_type,
+        current_values_ptr: tl.pointer_type,
+        max_values_ptr: tl.pointer_type,
         out_indices_ptr: tl.pointer_type,
-        rewards_out_ptr: tl.pointer_type,
+        gains_out_ptr: tl.pointer_type,
         n: tl.constexpr,
+        d: tl.constexpr,
         budget: tl.constexpr,
         BLOCK_N: tl.constexpr,
+        BLOCK_D: tl.constexpr,
+        threshold: tl.constexpr
     ):
-        dummy_ptr = max_heap_ptr
         idx = 0
         remaining_budget = budget
         upper_bound = n * budget  # A safe upper bound for iterations
@@ -59,16 +62,16 @@ def get_lazy_greedy_kernel(calculate_gains_fn, update_gains_fn):
                 tl.store(max_heap_ptr + cur_max_idx, -torch.inf)
 
                 new_max_bound = calculate_gains_fn(
-                    sim_matrix_ptr,
+                    data_ptr,
                     cur_max_idx,
-                    current_max_sims_ptr,
-                    dummy_ptr,
+                    current_values_ptr,
+                    max_values_ptr,
                     n,
-                    n,
+                    d,
                     BLOCK_N,
-                    BLOCK_N,
+                    BLOCK_D,
                     1,
-                    0,
+                    threshold,
                 )
 
                 cur_max = block_max(max_heap_ptr, n, BLOCK_N)
@@ -79,17 +82,17 @@ def get_lazy_greedy_kernel(calculate_gains_fn, update_gains_fn):
                     # The update function itself is now generic.
                     # if in_greedy_set > 0:
                     update_gains_fn(
-                        sim_matrix_ptr + n * cur_max_idx,
-                        current_max_sims_ptr,
-                        dummy_ptr,
+                        data_ptr + n * cur_max_idx,
+                        current_values_ptr,
+                        max_values_ptr,
                         n,
-                        n,
+                        d,
                         BLOCK_N,
-                        BLOCK_N,
-                        0,
+                        BLOCK_D,
+                        threshold,
                     )
                     tl.store(out_indices_ptr + idx, cur_max_idx)
-                    tl.store(rewards_out_ptr + idx, new_max_bound)
+                    tl.store(gains_out_ptr + idx, new_max_bound)
                     idx += 1
                     remaining_budget -= 1
                 else:
@@ -103,31 +106,37 @@ class LazyGreedyTriton:
         self.function = function
 
     def maximize(self, budget: int) -> tuple[torch.Tensor, torch.Tensor]:
+        threshold = getattr(self.function, "threshold", None)
         lazy_greedy_kernel = get_lazy_greedy_kernel(
             self.function.calculate_gains, self.function.update
         )
 
         sim_matrix = self.function.data
-        n = sim_matrix.shape[0]
+        n, d = sim_matrix.shape
         dev = sim_matrix.device
         dt = sim_matrix.dtype
 
-        current_max_sims = torch.zeros(n, device=dev, dtype=dt)
+        current_values = torch.zeros(n, device=dev, dtype=dt)
+        max_values = torch.zeros_like(current_values)
         out_indices = torch.zeros(budget, device=dev, dtype=torch.long)
-        rewards_out = torch.zeros(budget, device=dev, dtype=dt)
+        gains_out = torch.zeros(budget, device=dev, dtype=dt)
         max_heap = sim_matrix.relu().sum(axis=1)
 
         lazy_greedy_kernel[(1,)](
             sim_matrix,
             max_heap,
-            current_max_sims,
+            current_values,
+            max_values,
             out_indices,
-            rewards_out,
+            gains_out,
             n=n,
+            d=d,
             budget=budget,
             BLOCK_N=256,
+            BLOCK_D=128,
+            threshold=threshold,
         )
-        return out_indices, rewards_out
+        return out_indices, gains_out
 
 
 # Standard torch implementation
