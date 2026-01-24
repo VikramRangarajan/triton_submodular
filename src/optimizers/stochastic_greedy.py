@@ -46,7 +46,7 @@ def get_stochastic_greedy_kernel(calculate_gains_fn, update_gains_fn):
                 gains_vec = calculate_gains_fn(
                     data_ptr,
                     val_global,
-                    val_global < n,
+                    j < true_sample_size,
                     current_values_ptr,
                     max_values_ptr,
                     n,
