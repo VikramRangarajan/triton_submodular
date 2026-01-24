@@ -27,7 +27,9 @@ def _calculate_gains_triton(
         n_idx = n_range + n_off
         n_mask = n_idx < n
         sim_block = tl.load(
-            sim_matrix_ptr + idxs[:, None] * n + n_idx[None, :], mask=idx_mask[:, None] & n_mask[None, :], other=-torch.inf
+            sim_matrix_ptr + idxs[:, None] * n + n_idx[None, :],
+            mask=idx_mask[:, None] & n_mask[None, :],
+            other=-torch.inf,
         )
         cur_max_sims_block = tl.load(
             current_values + n_idx, mask=n_mask, other=torch.inf

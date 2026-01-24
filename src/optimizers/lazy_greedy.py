@@ -50,7 +50,7 @@ def get_lazy_greedy_kernel(calculate_gains_fn, update_gains_fn):
         budget: tl.constexpr,
         BLOCK_N: tl.constexpr,
         BLOCK_D: tl.constexpr,
-        threshold: tl.constexpr
+        threshold: tl.constexpr,
     ):
         idx = 0
         remaining_budget = budget
@@ -75,7 +75,6 @@ def get_lazy_greedy_kernel(calculate_gains_fn, update_gains_fn):
             )
             tl.store(max_heap_ptr + idxs, gains, mask=idx_mask)
 
-
         for i in range(upper_bound):
             if remaining_budget > 0:
                 _, cur_max_idx = block_argmax(max_heap_ptr, n, BLOCK_N)
@@ -98,7 +97,6 @@ def get_lazy_greedy_kernel(calculate_gains_fn, update_gains_fn):
                 cur_max = block_max(max_heap_ptr, n, BLOCK_N)
 
                 if new_max_bound >= cur_max:
-
                     # This is the critical change: only update if the item is not already in the greedy set.
                     # The update function itself is now generic.
                     # if in_greedy_set > 0:
