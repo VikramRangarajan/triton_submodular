@@ -21,7 +21,7 @@ def _calculate_gains_triton(
     N_IDX,
     threshold: tl.constexpr,
 ):
-    new_max_bound = tl.zeros([N_IDX], dtype=sim_matrix_ptr.dtype.element_ty)
+    gains = tl.zeros([N_IDX], dtype=sim_matrix_ptr.dtype.element_ty)
     d_range = tl.arange(0, BLOCK_D)
     for d_off in range(0, d, BLOCK_D):
         d_idx = d_range + d_off
@@ -34,8 +34,8 @@ def _calculate_gains_triton(
         cur_max_sims_block = tl.load(
             current_values + d_idx, mask=d_mask, other=torch.inf
         )
-        new_max_bound += tl.sum(tl.maximum(sim_block - cur_max_sims_block, 0.0), axis=1)
-    return new_max_bound
+        gains += tl.sum(tl.maximum(sim_block - cur_max_sims_block, 0.0), axis=1)
+    return gains
 
 
 @triton.jit

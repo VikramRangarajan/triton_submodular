@@ -80,7 +80,7 @@ def get_lazy_greedy_kernel(calculate_gains_fn, update_gains_fn):
                 _, cur_max_idx = block_argmax(max_heap_ptr, n, BLOCK_N)
                 tl.store(max_heap_ptr + cur_max_idx, -torch.inf)
 
-                new_max_bound = calculate_gains_fn(
+                gains = calculate_gains_fn(
                     data_ptr,
                     cur_max_idx,
                     cur_max_idx < n,
@@ -96,7 +96,7 @@ def get_lazy_greedy_kernel(calculate_gains_fn, update_gains_fn):
 
                 cur_max = block_max(max_heap_ptr, n, BLOCK_N)
 
-                if new_max_bound >= cur_max:
+                if gains >= cur_max:
                     # This is the critical change: only update if the item is not already in the greedy set.
                     # The update function itself is now generic.
                     # if in_greedy_set > 0:
@@ -111,11 +111,11 @@ def get_lazy_greedy_kernel(calculate_gains_fn, update_gains_fn):
                         threshold,
                     )
                     tl.store(out_indices_ptr + idx, cur_max_idx)
-                    tl.store(gains_out_ptr + idx, new_max_bound)
+                    tl.store(gains_out_ptr + idx, gains)
                     idx += 1
                     remaining_budget -= 1
                 else:
-                    tl.store(max_heap_ptr + cur_max_idx, new_max_bound)
+                    tl.store(max_heap_ptr + cur_max_idx, gains)
 
     return _kernel
 
@@ -135,11 +135,11 @@ class LazyGreedyTriton:
         dev = sim_matrix.device
         dt = sim_matrix.dtype
 
-        current_values = torch.zeros(n, device=dev, dtype=dt)
+        current_values = torch.zeros(d, device=dev, dtype=dt)
         max_values = torch.zeros_like(current_values)
         out_indices = torch.zeros(budget, device=dev, dtype=torch.long)
         gains_out = torch.zeros(budget, device=dev, dtype=dt)
-        max_heap = torch.zeros_like(current_values)
+        max_heap = torch.zeros(n, device=dev, dtype=dt)
 
         lazy_greedy_kernel[(1,)](
             sim_matrix,

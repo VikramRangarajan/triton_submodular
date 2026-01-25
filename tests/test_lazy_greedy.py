@@ -1,33 +1,33 @@
 import numpy as np
 import torch
-from apricot.functions import FacilityLocationSelection as FLF_Apricot
-from submodlib.functions import FacilityLocationFunction
+from apricot.functions import (
+    FacilityLocationSelection as FLF_Apricot,
+    FeatureBasedSelection as FB_Apricot,
+)
+from submodlib.functions import FacilityLocationFunction, FeatureBasedFunction
 
-from submodlibtesting.functions import FacilityLocation
+from submodlibtesting.functions import FacilityLocation, FeatureBased
 from submodlibtesting.optimizers import OptimizerType, create_optimizer
 from test_utils import compare_results, time
 
 
 @time
-def run_submodlib(X, subset_size):
-    obj = FacilityLocationFunction(
-        n=X.shape[0], data=X, mode="dense", metric="euclidean"
-    )
+def run_submodlib(function, X, subset_size, func_kwargs):
+    obj = function(n=X.shape[0], data=X, **func_kwargs)
     out = obj.maximize(budget=subset_size, optimizer="LazyGreedy", show_progress=False)
     return out
 
 
 @time
-def run_apricot(X, subset_size):
-    obj = FLF_Apricot(subset_size, metric="euclidean", optimizer="lazy")
+def run_apricot(function, X, subset_size, func_kwargs):
+    obj = function(subset_size, optimizer="lazy", **func_kwargs)
     out = obj.fit(X)
     return out.ranking, out.gains
 
 
 @time
-def run_gpu(X, subset_size, opt: OptimizerType, sim_matrix_init):
-    X_gpu = torch.from_numpy(X).float().cuda()
-    func = FacilityLocation(X_gpu, sim_matrix_init)
+def run_gpu(function, X, subset_size, opt: OptimizerType, func_kwargs):
+    func = function(X, **func_kwargs)
     optimizer = create_optimizer(opt, func)
     out = optimizer.maximize(subset_size)
     return out
@@ -40,8 +40,45 @@ def test_lazy_greedy_submodlib():
         ((127, 10), 126),
         ((128, 10), 64),
     ]
-    for (n, d), k in trials:
-        X = np.random.randn(n, d).astype(np.float32)
-        out1 = run_submodlib(X, k)
-        out2 = run_gpu(X, k, "LazyGreedyTriton", "submodlib")
-        compare_results(submodlib=out1, triton=out2)
+    functions = [
+        (FacilityLocationFunction, FacilityLocation),
+        # (FeatureBasedFunction, FeatureBased),
+    ]
+    kwargs = [
+        ({"metric": "euclidean", "mode": "dense"}, {"sim_matrix_type": "submodlib"}),
+        # ({"concave_func": "sqrt"}, {"concave_func": "sqrt"}),
+    ]
+    for (submodlib_func, triton_func), (submodlib_kw, triton_kw) in zip(
+        functions, kwargs
+    ):
+        for (n, d), k in trials:
+            X = abs(np.random.randn(n, d).astype(np.float32))
+            X_gpu = torch.from_numpy(X).float().cuda()
+            out1 = run_submodlib(submodlib_func, X, k, submodlib_kw)
+            out2 = run_gpu(triton_func, X_gpu, k, "LazyGreedyTriton", triton_kw)
+            compare_results(submodlib=out1, triton=out2)
+
+
+def test_lazy_greedy_apricot():
+    np.random.seed(0)
+    trials = [
+        # ((2, 10), 1),
+        ((127, 10), 126),
+        # ((128, 10), 64),
+    ]
+    functions = [
+        (FLF_Apricot, FacilityLocation),
+        (FB_Apricot, FeatureBased),
+    ]
+    kwargs = [
+        ({"metric": "euclidean"}, {"sim_matrix_type": "apricot"}),
+        ({"concave_func": "sqrt"}, {"concave_func": "sqrt"}),
+    ]
+    for (apricot_func, triton_func), (apricot_kw, triton_kw) in zip(functions, kwargs):
+        for (n, d), k in trials:
+            print("Trial:", n, d, k, triton_func)
+            X = abs(np.random.randn(n, d).astype(np.float32))
+            X_gpu = torch.from_numpy(X).float().cuda()
+            out1 = run_apricot(apricot_func, X, k, apricot_kw)
+            out2 = run_gpu(triton_func, X_gpu, k, "LazyGreedyTriton", triton_kw)
+            compare_results(submodlib=out1, triton=out2)
