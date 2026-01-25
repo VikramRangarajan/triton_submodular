@@ -62,6 +62,9 @@ def test_lazy_greedy_submodlib():
         for (n, d), k in trials:
             X = abs(np.random.randn(n, d).astype(np.float32))
             X_gpu = torch.from_numpy(X).float().cuda()
+            if submodlib_func is FeatureBasedFunction:
+                # Submodlib normalizes data
+                X_gpu = (X_gpu - X_gpu.amin(dim=0))/(X_gpu.amax(dim=0) - X_gpu.amin(dim=0))
             out1 = run_submodlib(submodlib_func, X, k, submodlib_kw)
             out2 = run_gpu(triton_func, X_gpu, k, "LazyGreedyTriton", triton_kw)
             compare_results(submodlib=out1, triton=out2)
