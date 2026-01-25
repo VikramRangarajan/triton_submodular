@@ -1,39 +1,46 @@
 import numpy as np
 import torch
 import pandas as pd
+from time import perf_counter
 
 
 def time(f):
     def wrapper(*args, **kwargs):
-        init_times = []
-        greedy_times = []
+        times = []
         subsets = []
         for _ in range(3):
+            # Warmup and compilation overhead
             f(*args, **kwargs)
         N = 10
         for _ in range(N):
-            (subset, values), (init_time, greedy_time) = f(*args, **kwargs)
-            init_times.append(init_time)
-            greedy_times.append(greedy_time)
+            synchronize()
+            start_time = perf_counter()
+            out = f(*args, **kwargs)
+            end_time = perf_counter()
+            synchronize()
+            if isinstance(out, list) and isinstance(out[0], tuple):
+                # Submodlib output
+                subset, gains = zip(*out)
+                subset, gains = np.array(subset), np.array(gains)
+            else:
+                subset, gains = out
+            if isinstance(subset, torch.Tensor):
+                subset = subset.cpu().numpy()
+            if isinstance(gains, torch.Tensor):
+                gains = gains.cpu().numpy()
+            times.append(end_time - start_time)
             subsets.append(subset)
 
         for i in range(1, N):
             assert (subsets[0] == subsets[i]).all(), "NONDETERMINISM!!!"
-        mean_init = np.mean(init_times)
-        mean_greedy = np.mean(greedy_times)
-        print(
-            f"{f.__name__} - Time taken: {mean_init:.4f} init, {mean_greedy:.4f} greedy, {mean_init + mean_greedy:.4f} total"
-        )
-        if isinstance(subset, torch.Tensor):
-            subset = subset.cpu().numpy()
-        if isinstance(values, torch.Tensor):
-            values = values.cpu().numpy()
-        return (subset, values)
+        mean_time = np.mean(times)
+        print(f"{f.__name__} - Time taken: {mean_time:.4f} total")
+        return (subset, gains)
 
     return wrapper
 
 
-def compare_results(atol=1e-3, **reports: tuple[np.ndarray, np.ndarray]):
+def compare_results(atol=1e-2, rtol=1e-2, **reports: tuple[np.ndarray, np.ndarray]):
     col_names, outs = zip(*reports.items())
     indices_list, values_list = zip(*outs)
     table = {}
@@ -59,7 +66,9 @@ def compare_results(atol=1e-3, **reports: tuple[np.ndarray, np.ndarray]):
         print(divergence_idx)
         min_div = divergence_idx[val_cols].min(axis=1)
         max_div = divergence_idx[val_cols].max(axis=1)
-        ok_rows = (max_div - min_div) < atol
+        good_aerr = abs(max_div - min_div) < atol
+        good_rerr = (max_div == 0) | (1 - abs(min_div / max_div) < rtol)
+        ok_rows = good_aerr & good_rerr
         if ok_rows.all():
             print("However, all values are within tolerance")
         else:

@@ -1,8 +1,8 @@
 import torch
 from torch.profiler import ProfilerActivity, profile
 
-from src.functions import FacilityLocation
-from src.optimizers import create_optimizer
+from src.submodlibtesting.functions import FacilityLocation
+from src.submodlibtesting.optimizers import create_optimizer
 
 
 def synchronize():
