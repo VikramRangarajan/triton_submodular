@@ -69,7 +69,7 @@ def get_stochastic_greedy_kernel(calculate_gains_fn, update_gains_fn):
             global_best = tl.load(indices_ptr + global_best_idx)
 
             update_gains_fn(
-                data_ptr + global_best * n,
+                data_ptr + global_best * d,
                 current_values_ptr,
                 max_values_ptr,
                 n,

@@ -97,11 +97,8 @@ def get_lazy_greedy_kernel(calculate_gains_fn, update_gains_fn):
                 cur_max = block_max(max_heap_ptr, n, BLOCK_N)
 
                 if gains >= cur_max:
-                    # This is the critical change: only update if the item is not already in the greedy set.
-                    # The update function itself is now generic.
-                    # if in_greedy_set > 0:
                     update_gains_fn(
-                        data_ptr + n * cur_max_idx,
+                        data_ptr + d * cur_max_idx,
                         current_values_ptr,
                         max_values_ptr,
                         n,
@@ -130,10 +127,10 @@ class LazyGreedyTriton:
             self.function.calculate_gains, self.function.update
         )
 
-        sim_matrix = self.function.data
-        n, d = sim_matrix.shape
-        dev = sim_matrix.device
-        dt = sim_matrix.dtype
+        data = self.function.data
+        n, d = data.shape
+        dev = data.device
+        dt = data.dtype
 
         current_values = torch.zeros(d, device=dev, dtype=dt)
         max_values = torch.zeros_like(current_values)
@@ -142,7 +139,7 @@ class LazyGreedyTriton:
         max_heap = torch.zeros(n, device=dev, dtype=dt)
 
         lazy_greedy_kernel[(1,)](
-            sim_matrix,
+            data,
             max_heap,
             current_values,
             max_values,

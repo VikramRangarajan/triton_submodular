@@ -27,7 +27,7 @@ def _calculate_gains_triton(
         d_idx = d_range + d_off
         d_mask = d_idx < d
         sim_block = tl.load(
-            sim_matrix_ptr + idxs[:, None] * n + d_idx[None, :],
+            sim_matrix_ptr + idxs[:, None] * d + d_idx[None, :],
             mask=idx_mask[:, None] & d_mask[None, :],
             other=-torch.inf,
         )
@@ -49,14 +49,14 @@ def _update_gains_triton(
     BLOCK_D: tl.constexpr,
     threshold: tl.constexpr,
 ):
-    n_range = tl.arange(0, BLOCK_N)
-    for n_off in range(0, n, BLOCK_N):
-        n_idx = n_range + n_off
-        n_mask = n_idx < n
-        sim_block = tl.load(best_vec + n_idx, mask=n_mask)
-        current_max_sims_block = tl.load(current_values + n_idx, mask=n_mask)
+    d_range = tl.arange(0, BLOCK_D)
+    for d_off in range(0, d, BLOCK_D):
+        d_idx = d_range + d_off
+        d_mask = d_idx < d
+        sim_block = tl.load(best_vec + d_idx, mask=d_mask)
+        current_max_sims_block = tl.load(current_values + d_idx, mask=d_mask)
         new_max_sims_block = tl.maximum(current_max_sims_block, sim_block)
-        tl.store(current_values + n_idx, new_max_sims_block, mask=n_mask)
+        tl.store(current_values + d_idx, new_max_sims_block, mask=d_mask)
 
 
 class FacilityLocation(BaseFunction):

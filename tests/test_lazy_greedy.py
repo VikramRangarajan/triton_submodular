@@ -5,6 +5,7 @@ from apricot.functions import (
     FeatureBasedSelection as FB_Apricot,
 )
 from submodlib.functions import FacilityLocationFunction, FeatureBasedFunction
+from submodlib_cpp import FeatureBased as CONCAVE_FNS
 
 from submodlibtesting.functions import FacilityLocation, FeatureBased
 from submodlibtesting.optimizers import OptimizerType, create_optimizer
@@ -13,7 +14,14 @@ from test_utils import compare_results, time
 
 @time
 def run_submodlib(function, X, subset_size, func_kwargs):
-    obj = function(n=X.shape[0], data=X, **func_kwargs)
+    n, d = X.shape
+    data_kwarg = func_kwargs["data_kwarg"]
+    func_kwargs[data_kwarg] = X
+    func_kwargs = {k: v for k, v in func_kwargs.items() if k != "data_kwarg"}
+    if function is FeatureBasedFunction:
+        func_kwargs["numFeatures"] = d
+        func_kwargs["sparse"] = False
+    obj = function(n=n, **func_kwargs)
     out = obj.maximize(budget=subset_size, optimizer="LazyGreedy", show_progress=False)
     return out
 
@@ -42,11 +50,11 @@ def test_lazy_greedy_submodlib():
     ]
     functions = [
         (FacilityLocationFunction, FacilityLocation),
-        # (FeatureBasedFunction, FeatureBased),
+        (FeatureBasedFunction, FeatureBased),
     ]
     kwargs = [
-        ({"metric": "euclidean", "mode": "dense"}, {"sim_matrix_type": "submodlib"}),
-        # ({"concave_func": "sqrt"}, {"concave_func": "sqrt"}),
+        ({"metric": "euclidean", "mode": "dense", "data_kwarg": "data"}, {"sim_matrix_type": "submodlib"}),
+        ({"mode": CONCAVE_FNS.squareRoot, "data_kwarg": "features"}, {"concave_func": "sqrt"}),
     ]
     for (submodlib_func, triton_func), (submodlib_kw, triton_kw) in zip(
         functions, kwargs
@@ -62,9 +70,9 @@ def test_lazy_greedy_submodlib():
 def test_lazy_greedy_apricot():
     np.random.seed(0)
     trials = [
-        # ((2, 10), 1),
+        ((2, 10), 1),
         ((127, 10), 126),
-        # ((128, 10), 64),
+        ((128, 10), 64),
     ]
     functions = [
         (FLF_Apricot, FacilityLocation),
@@ -76,9 +84,8 @@ def test_lazy_greedy_apricot():
     ]
     for (apricot_func, triton_func), (apricot_kw, triton_kw) in zip(functions, kwargs):
         for (n, d), k in trials:
-            print("Trial:", n, d, k, triton_func)
             X = abs(np.random.randn(n, d).astype(np.float32))
             X_gpu = torch.from_numpy(X).float().cuda()
             out1 = run_apricot(apricot_func, X, k, apricot_kw)
             out2 = run_gpu(triton_func, X_gpu, k, "LazyGreedyTriton", triton_kw)
-            compare_results(submodlib=out1, triton=out2)
+            compare_results(apricot=out1, triton=out2)
