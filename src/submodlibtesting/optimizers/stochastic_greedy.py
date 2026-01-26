@@ -56,6 +56,7 @@ def get_stochastic_greedy_kernel(calculate_gains_fn, update_gains_fn):
                     BLOCK_S,
                     threshold,
                 )
+                gains_vec = tl.where(j < true_sample_size, gains_vec, -torch.inf)
 
                 # Argmax over gains (vector reduction)
                 block_best_gain, block_best_j = tl.max(

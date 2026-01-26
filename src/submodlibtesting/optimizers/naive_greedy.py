@@ -3,37 +3,6 @@ import triton
 import triton.language as tl
 from functools import cache
 
-
-@triton.jit
-def block_argmax(ptr, n: tl.constexpr, block_size: tl.constexpr):
-    n_range = tl.arange(0, block_size)
-    max_val = -torch.inf
-    max_idx = torch.iinfo(torch.long).max
-    for n_off in range(0, n, block_size):
-        offs = n_off + n_range
-        mask = offs < n
-        block = tl.load(ptr + offs, mask=mask, other=-torch.inf)
-        max_block, argmax_block = tl.max(block, axis=0, return_indices=True)
-        update = max_block > max_val
-        max_val = tl.where(update, max_block, max_val)
-        max_idx = tl.where(update, argmax_block + n_off, max_idx)
-    return max_val, max_idx
-
-
-@triton.jit
-def block_max(ptr, n: tl.constexpr, block_size: tl.constexpr):
-    n_range = tl.arange(0, block_size)
-    max_val = -torch.inf
-    for n_off in range(0, n, block_size):
-        offs = n_off + n_range
-        mask = offs < n
-        block = tl.load(ptr + offs, mask=mask, other=-torch.inf)
-        max_block = tl.max(block)
-        update = max_block > max_val
-        max_val = tl.where(update, max_block, max_val)
-    return max_val
-
-
 @cache
 def get_naive_greedy_kernel(calculate_gains_fn, update_gains_fn):
     @triton.jit
@@ -76,6 +45,7 @@ def get_naive_greedy_kernel(calculate_gains_fn, update_gains_fn):
                     BLOCK_N,
                     threshold,
                 )
+                gains = tl.where(idx_mask, gains, -torch.inf)
                 max_block, argmax_block = tl.max(gains, axis=0, return_indices=True)
                 update = max_block > best_gain
                 best_gain = tl.where(update, max_block, best_gain)
