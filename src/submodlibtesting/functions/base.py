@@ -1,3 +1,6 @@
+import torch
+
+
 class BaseFunction:
     def __init__(self, data, calc_gains_fn, update_fn):
         self.n, self.d = data.shape
@@ -6,3 +9,21 @@ class BaseFunction:
         self.data = data
         self.calculate_gains = calc_gains_fn
         self.update = update_fn
+
+
+def compute_similarity_matrix(data, metric):
+    dist_matrix = torch.cdist(data, data, p=2)
+    if metric == "submodlib":
+        gamma = 1.0 / data.shape[1]
+        data = torch.exp(-gamma * dist_matrix)
+    else:  # apricot
+        dist_matrix.square_()
+        data = dist_matrix.max() - dist_matrix
+    return data
+
+
+class BaseGraphFunction(BaseFunction):
+    def __init__(self, data, calc_gains_fn, update_fn, metric=None):
+        if metric is not None:
+            data = compute_similarity_matrix(data, metric)
+        super().__init__(data, calc_gains_fn, update_fn)

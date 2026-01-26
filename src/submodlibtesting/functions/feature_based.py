@@ -33,7 +33,11 @@ def _calculate_gains_triton(concave_func):
                 other=0.0,
             )
             cur_vals_block = tl.load(current_values + d_idx, mask=d_mask, other=0.0)
-            gains += tl.sum(concave_func(cur_vals_block + data_block) - concave_func(cur_vals_block), axis=1)
+            gains += tl.sum(
+                concave_func(cur_vals_block + data_block)
+                - concave_func(cur_vals_block),
+                axis=1,
+            )
         return gains
 
     return _kernel

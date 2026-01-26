@@ -53,8 +53,14 @@ def test_lazy_greedy_submodlib():
         (FeatureBasedFunction, FeatureBased),
     ]
     kwargs = [
-        ({"metric": "euclidean", "mode": "dense", "data_kwarg": "data"}, {"sim_matrix_type": "submodlib"}),
-        ({"mode": CONCAVE_FNS.squareRoot, "data_kwarg": "features"}, {"concave_func": "sqrt"}),
+        (
+            {"metric": "euclidean", "mode": "dense", "data_kwarg": "data"},
+            {"metric": "submodlib"},
+        ),
+        (
+            {"mode": CONCAVE_FNS.squareRoot, "data_kwarg": "features"},
+            {"concave_func": "sqrt"},
+        ),
     ]
     for (submodlib_func, triton_func), (submodlib_kw, triton_kw) in zip(
         functions, kwargs
@@ -64,7 +70,9 @@ def test_lazy_greedy_submodlib():
             X_gpu = torch.from_numpy(X).float().cuda()
             if submodlib_func is FeatureBasedFunction:
                 # Submodlib normalizes data
-                X_gpu = (X_gpu - X_gpu.amin(dim=0))/(X_gpu.amax(dim=0) - X_gpu.amin(dim=0))
+                X_gpu = (X_gpu - X_gpu.amin(dim=0)) / (
+                    X_gpu.amax(dim=0) - X_gpu.amin(dim=0)
+                )
             out1 = run_submodlib(submodlib_func, X, k, submodlib_kw)
             out2 = run_gpu(triton_func, X_gpu, k, "LazyGreedyTriton", triton_kw)
             compare_results(submodlib=out1, triton=out2)
@@ -82,7 +90,7 @@ def test_lazy_greedy_apricot():
         (FB_Apricot, FeatureBased),
     ]
     kwargs = [
-        ({"metric": "euclidean"}, {"sim_matrix_type": "apricot"}),
+        ({"metric": "euclidean"}, {"metric": "apricot"}),
         ({"concave_func": "sqrt"}, {"concave_func": "sqrt"}),
     ]
     for (apricot_func, triton_func), (apricot_kw, triton_kw) in zip(functions, kwargs):

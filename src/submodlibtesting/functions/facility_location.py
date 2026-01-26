@@ -4,7 +4,7 @@ import torch
 import triton
 import triton.language as tl
 
-from .base import BaseFunction
+from .base import BaseGraphFunction
 
 
 @triton.jit
@@ -59,21 +59,10 @@ def _update_gains_triton(
         tl.store(current_values + d_idx, new_max_sims_block, mask=d_mask)
 
 
-class FacilityLocation(BaseFunction):
+class FacilityLocation(BaseGraphFunction):
     def __init__(
         self,
         data: torch.Tensor,
-        sim_matrix_type: Literal["submodlib", "apricot"] = "submodlib",
+        metric: Literal["submodlib", "apricot"] = "submodlib",
     ):
-        super().__init__(data, _calculate_gains_triton, _update_gains_triton)
-        self.sim_matrix_type = sim_matrix_type
-        self._compute_similarity_matrix()
-
-    def _compute_similarity_matrix(self):
-        dist_matrix = torch.cdist(self.data, self.data, p=2)
-        if self.sim_matrix_type == "submodlib":
-            gamma = 1.0 / self.data.shape[1]
-            self.data = torch.exp(-gamma * dist_matrix)
-        else:  # apricot
-            dist_matrix.square_()
-            self.data = dist_matrix.max() - dist_matrix
+        super().__init__(data, _calculate_gains_triton, _update_gains_triton, metric)
