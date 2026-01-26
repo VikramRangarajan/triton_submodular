@@ -28,7 +28,7 @@ For the calculate_gains signature, we need:
 - idxs (vector of indices)
 - idx_mask (since idxs is statically shaped)
 - current_values
-- max_values, an (n,) vector (for saturated coverage and graph cut)
+- max_values, an (d,) vector (for saturated coverage and graph cut)
 - constexprs: n, d, block_n, block_d, n_idx
 - It returns a vector with same length as idxs with the gain for each of the idxs datapoints
 - A self.threshold for max coverage (do later)
@@ -36,8 +36,8 @@ For the calculate_gains signature, we need:
 
 For the update signature, we need:
 - Data (d,) vector
-- current_values ptr
-- max_values an (n,) vector (for saturated coverage and graph cut)
+- current_values a (d,) vector
+- max_values an (d,) vector (for saturated coverage and graph cut)
 - constexprs: n, d, block_n, block_d
 - threshold (for max coverage, do later)
 
@@ -46,7 +46,7 @@ After, update should store the best_idx and best_gain in the output (probably wo
 The kernel signature should have:
 - Data (n x d)
 - out_indices and out_gains (budget,) vectors.
-- current_values (n,) vector
-- max_values (n,) vector
+- current_values (d,) vector
+- max_values (d,) vector
 - Everything else
 - constexprs: n, d, budget, block_n, block_d, others

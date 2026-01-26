@@ -114,7 +114,7 @@ def get_lazy_greedy_kernel(calculate_gains_fn, update_gains_fn):
                 else:
                     tl.store(max_heap_ptr + cur_max_idx, gains)
 
-    return _kernel
+    return _kernel[(1,)]
 
 
 class LazyGreedyTriton:
@@ -137,7 +137,7 @@ class LazyGreedyTriton:
         gains_out = torch.zeros(budget, device=dev, dtype=dt)
         max_heap = torch.zeros(n, device=dev, dtype=dt)
 
-        lazy_greedy_kernel[(1,)](
+        lazy_greedy_kernel(
             data,
             max_heap,
             current_values,
@@ -152,42 +152,3 @@ class LazyGreedyTriton:
             threshold=threshold,
         )
         return out_indices, gains_out
-
-
-# Standard torch implementation
-def lazy_greedy(
-    sim_matrix: torch.Tensor, budget: int
-) -> tuple[torch.Tensor, torch.Tensor]:
-    n = sim_matrix.shape[0]
-    dev = sim_matrix.device
-    dt = sim_matrix.dtype
-    current_max_sims = torch.zeros(n, device=dev, dtype=dt)
-    greedy_indices = torch.zeros(budget, dtype=torch.long, device=dev)
-    greedy_rewards = torch.zeros(budget, dtype=dt, device=dev)
-    max_heap: torch.Tensor = sim_matrix.relu().sum(dim=1)
-    neg_inf = torch.tensor(-torch.inf, device=dev, dtype=dt)
-
-    idx = 0
-    while budget > 0:
-        cur_max_idx = max_heap.argmax(keepdim=True)
-        max_heap[cur_max_idx] = neg_inf
-        new_max_bound = (sim_matrix[cur_max_idx] - current_max_sims).relu_().sum()
-
-        if (new_max_bound >= max_heap.max()).item():
-            current_max_sims = torch.maximum(current_max_sims, sim_matrix[cur_max_idx])
-            greedy_indices[idx] = cur_max_idx
-            greedy_rewards[idx] = new_max_bound
-            idx += 1
-            budget -= 1
-        else:
-            max_heap[cur_max_idx] = new_max_bound
-    return greedy_indices, greedy_rewards
-
-
-class LazyGreedy:
-    def __init__(self, function):
-        self.function = function
-
-    def maximize(self, budget: int) -> tuple[torch.Tensor, torch.Tensor]:
-        sim_matrix = self.function.data
-        return lazy_greedy(sim_matrix, budget)

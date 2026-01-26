@@ -1,16 +1,14 @@
 from typing import Literal
 from ..functions.base import BaseFunction
-from .lazy_greedy import LazyGreedy, LazyGreedyTriton
+from .lazy_greedy import LazyGreedyTriton
 from .stochastic_greedy import StochasticGreedy, StochasticGreedyTriton
 
 OptimizerType = Literal[
-    "StochasticGreedy", "StochasticGreedyTriton", "LazyGreedy", "LazyGreedyTriton"
+    "StochasticGreedy", "StochasticGreedyTriton", "LazyGreedyTriton"
 ]
 
 
 def create_optimizer(optimizer_type: OptimizerType, function: BaseFunction, **kwargs):
-    if optimizer_type == "LazyGreedy":
-        return LazyGreedy(function)
     if optimizer_type == "LazyGreedyTriton":
         return LazyGreedyTriton(function)
     if optimizer_type == "StochasticGreedy":
