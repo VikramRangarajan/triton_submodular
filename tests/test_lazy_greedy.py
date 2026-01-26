@@ -4,28 +4,37 @@ from apricot.functions import (
     FacilityLocationSelection as FLF_Apricot,
     FeatureBasedSelection as FB_Apricot,
     GraphCutSelection as GC_Apricot,
+    MaxCoverageSelection as MC_Apricot,
 )
 from submodlib.functions import (
     FacilityLocationFunction,
     FeatureBasedFunction,
     GraphCutFunction,
+    SetCoverFunction,
 )
 from submodlib_cpp import FeatureBased as CONCAVE_FNS  # ty: ignore[unresolved-import]
 
-from submodlibtesting.functions import FacilityLocation, FeatureBased, GraphCut
+from submodlibtesting.functions import (
+    FacilityLocation,
+    FeatureBased,
+    GraphCut,
+    MaxCoverage,
+)
 from submodlibtesting.optimizers import OptimizerType, create_optimizer
-from test_utils import compare_results, time
+from test_utils import compare_results, time, device
 
 
 @time
-def run_submodlib(function, X, subset_size, func_kwargs):
-    n, d = X.shape
+def run_submodlib(function, X, subset_size, func_kwargs, shape):
+    n, d = shape
     data_kwarg = func_kwargs["data_kwarg"]
     func_kwargs[data_kwarg] = X
     func_kwargs = {k: v for k, v in func_kwargs.items() if k != "data_kwarg"}
     if function is FeatureBasedFunction:
         func_kwargs["numFeatures"] = d
         func_kwargs["sparse"] = False
+    if function is SetCoverFunction:
+        func_kwargs["num_concepts"] = d
     obj = function(n=n, **func_kwargs)
     out = obj.maximize(budget=subset_size, optimizer="LazyGreedy", show_progress=False)
     return out
@@ -46,6 +55,24 @@ def run_gpu(function, X, subset_size, opt: OptimizerType, func_kwargs):
     return out
 
 
+def generate_data(shape, triton_func, other_func):
+    if triton_func is MaxCoverage:
+        X = np.random.choice(2, shape)
+        X_gpu = torch.from_numpy(X).to(device()).float()
+        if other_func is MC_Apricot:
+            X = X.astype(np.float32)
+        else:  # other_func is SetCoverFunction
+            X = [set(np.where(x)[0].tolist()) for x in X]
+        return X, X_gpu
+
+    X = np.random.uniform(0, 10, size=shape).astype(np.float32)
+    X_gpu = torch.from_numpy(X).to(device())
+    if other_func is FeatureBasedFunction:
+        X_min, X_max = X_gpu.amin(0), X_gpu.amax(0)
+        X_gpu = (X_gpu - X_min) / (X_max - X_min)
+    return X, X_gpu
+
+
 def test_lazy_greedy_submodlib():
     np.random.seed(0)
     trials = [
@@ -57,6 +84,7 @@ def test_lazy_greedy_submodlib():
         (FacilityLocationFunction, FacilityLocation),
         (FeatureBasedFunction, FeatureBased),
         (GraphCutFunction, GraphCut),
+        (SetCoverFunction, MaxCoverage),
     ]
     kwargs = [
         (
@@ -76,19 +104,17 @@ def test_lazy_greedy_submodlib():
             },
             {"metric": "submodlib"},
         ),
+        (
+            {"data_kwarg": "cover_set"},
+            {},
+        ),
     ]
     for (submodlib_func, triton_func), (submodlib_kw, triton_kw) in zip(
         functions, kwargs
     ):
         for (n, d), k in trials:
-            X = abs(np.random.randn(n, d).astype(np.float32))
-            X_gpu = torch.from_numpy(X).float().cuda()
-            if submodlib_func is FeatureBasedFunction:
-                # Submodlib normalizes data
-                X_gpu = (X_gpu - X_gpu.amin(dim=0)) / (
-                    X_gpu.amax(dim=0) - X_gpu.amin(dim=0)
-                )
-            out1 = run_submodlib(submodlib_func, X, k, submodlib_kw)
+            X, X_gpu = generate_data((n, d), triton_func, submodlib_func)
+            out1 = run_submodlib(submodlib_func, X, k, submodlib_kw, (n, d))
             out2 = run_gpu(triton_func, X_gpu, k, "LazyGreedyTriton", triton_kw)
             compare_results(submodlib=out1, triton=out2)
 
@@ -104,16 +130,17 @@ def test_lazy_greedy_apricot():
         (FLF_Apricot, FacilityLocation),
         (FB_Apricot, FeatureBased),
         (GC_Apricot, GraphCut),
+        (MC_Apricot, MaxCoverage),
     ]
     kwargs = [
         ({"metric": "euclidean"}, {"metric": "apricot"}),
         ({"concave_func": "sqrt"}, {"concave_func": "sqrt"}),
         ({"metric": "euclidean"}, {"metric": "apricot"}),
+        ({}, {}),
     ]
     for (apricot_func, triton_func), (apricot_kw, triton_kw) in zip(functions, kwargs):
         for (n, d), k in trials:
-            X = abs(np.random.randn(n, d).astype(np.float32))
-            X_gpu = torch.from_numpy(X).float().cuda()
+            X, X_gpu = generate_data((n, d), triton_func, apricot_func)
             out1 = run_apricot(apricot_func, X, k, apricot_kw)
             out2 = run_gpu(triton_func, X_gpu, k, "LazyGreedyTriton", triton_kw)
             compare_results(apricot=out1, triton=out2)
