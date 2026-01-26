@@ -16,8 +16,8 @@ def time(f):
             synchronize()
             start_time = perf_counter()
             out = f(*args, **kwargs)
-            end_time = perf_counter()
             synchronize()
+            end_time = perf_counter()
             if isinstance(out, list) and isinstance(out[0], tuple):
                 # Submodlib output
                 subset, gains = zip(*out)

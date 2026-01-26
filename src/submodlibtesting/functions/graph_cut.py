@@ -21,20 +21,9 @@ def _calculate_gains_triton(
     N_IDX,
     threshold: tl.constexpr,
 ):
-    gains = tl.zeros([N_IDX], dtype=sim_matrix_ptr.dtype.element_ty)
-    d_range = tl.arange(0, BLOCK_D)
-    for d_off in range(0, d, BLOCK_D):
-        d_idx = d_range + d_off
-        d_mask = d_idx < d
-        sim_block = tl.load(
-            sim_matrix_ptr + idxs[:, None] * d + d_idx[None, :],
-            mask=idx_mask[:, None] & d_mask[None, :],
-            other=-torch.inf,
-        )
-        cur_max_sims_block = tl.load(
-            current_values + d_idx, mask=d_mask, other=torch.inf
-        )
-        gains += tl.sum(tl.maximum(sim_block - cur_max_sims_block, 0.0), axis=1)
+    row_sums_block = tl.load(row_sums + idxs, mask=idx_mask, other=0.0)
+    cur_vals_block = tl.load(current_values + idxs, mask=idx_mask, other=0.0)
+    gains = row_sums_block - cur_vals_block
     return gains
 
 
@@ -53,10 +42,10 @@ def _update_gains_triton(
     for d_off in range(0, d, BLOCK_D):
         d_idx = d_range + d_off
         d_mask = d_idx < d
-        sim_block = tl.load(best_vec + d_idx, mask=d_mask)
-        current_max_sims_block = tl.load(current_values + d_idx, mask=d_mask)
-        new_max_sims_block = tl.maximum(current_max_sims_block, sim_block)
-        tl.store(current_values + d_idx, new_max_sims_block, mask=d_mask)
+        data_block = tl.load(best_vec + d_idx, mask=d_mask)
+        cur_vals_block = tl.load(current_values + d_idx, mask=d_mask)
+        new_vals_block = cur_vals_block + data_block * 2.0
+        tl.store(current_values + d_idx, new_vals_block, mask=d_mask)
 
 
 class GraphCut(BaseGraphFunction):
@@ -69,5 +58,5 @@ class GraphCut(BaseGraphFunction):
 
     def initial_buffers(self):
         current_values = self.data.diag()
-        max_values = self.data.sum(dim=1)
-        return current_values, max_values
+        row_sums = self.data.sum(dim=1)
+        return current_values, row_sums

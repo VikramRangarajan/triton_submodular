@@ -3,11 +3,16 @@ import torch
 from apricot.functions import (
     FacilityLocationSelection as FLF_Apricot,
     FeatureBasedSelection as FB_Apricot,
+    GraphCutSelection as GC_Apricot,
 )
-from submodlib.functions import FacilityLocationFunction, FeatureBasedFunction
+from submodlib.functions import (
+    FacilityLocationFunction,
+    FeatureBasedFunction,
+    GraphCutFunction,
+)
 from submodlib_cpp import FeatureBased as CONCAVE_FNS  # ty: ignore[unresolved-import]
 
-from submodlibtesting.functions import FacilityLocation, FeatureBased
+from submodlibtesting.functions import FacilityLocation, FeatureBased, GraphCut
 from submodlibtesting.optimizers import OptimizerType, create_optimizer
 from test_utils import compare_results, time
 
@@ -51,6 +56,7 @@ def test_lazy_greedy_submodlib():
     functions = [
         (FacilityLocationFunction, FacilityLocation),
         (FeatureBasedFunction, FeatureBased),
+        (GraphCutFunction, GraphCut),
     ]
     kwargs = [
         (
@@ -60,6 +66,15 @@ def test_lazy_greedy_submodlib():
         (
             {"mode": CONCAVE_FNS.squareRoot, "data_kwarg": "features"},
             {"concave_func": "sqrt"},
+        ),
+        (
+            {
+                "metric": "euclidean",
+                "mode": "dense",
+                "data_kwarg": "data",
+                "lambdaVal": 1.0,
+            },
+            {"metric": "submodlib"},
         ),
     ]
     for (submodlib_func, triton_func), (submodlib_kw, triton_kw) in zip(
@@ -88,10 +103,12 @@ def test_lazy_greedy_apricot():
     functions = [
         (FLF_Apricot, FacilityLocation),
         (FB_Apricot, FeatureBased),
+        (GC_Apricot, GraphCut),
     ]
     kwargs = [
         ({"metric": "euclidean"}, {"metric": "apricot"}),
         ({"concave_func": "sqrt"}, {"concave_func": "sqrt"}),
+        ({"metric": "euclidean"}, {"metric": "apricot"}),
     ]
     for (apricot_func, triton_func), (apricot_kw, triton_kw) in zip(functions, kwargs):
         for (n, d), k in trials:
