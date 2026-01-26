@@ -132,8 +132,7 @@ class LazyGreedyTriton:
         dev = data.device
         dt = data.dtype
 
-        current_values = torch.zeros(d, device=dev, dtype=dt)
-        max_values = torch.zeros_like(current_values)
+        current_values, max_values = self.function.initial_buffers()
         out_indices = torch.zeros(budget, device=dev, dtype=torch.long)
         gains_out = torch.zeros(budget, device=dev, dtype=dt)
         max_heap = torch.zeros(n, device=dev, dtype=dt)

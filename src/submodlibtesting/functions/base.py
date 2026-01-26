@@ -2,16 +2,24 @@ import torch
 
 
 class BaseFunction:
-    def __init__(self, data, calc_gains_fn, update_fn):
+    def __init__(self, data: torch.Tensor, calc_gains_fn, update_fn):
+        self.n: int
+        self.d: int
         self.n, self.d = data.shape
         self.device = data.device
         self.dtype = data.dtype
-        self.data = data
+        self.data: torch.Tensor = data
         self.calculate_gains = calc_gains_fn
         self.update = update_fn
 
+    def initial_buffers(self):
+        current_values = torch.zeros(self.d, device=self.device, dtype=self.dtype)
+        max_values = torch.zeros_like(current_values)
+        return current_values, max_values
+
 
 def compute_similarity_matrix(data, metric):
+    # TODO: Add more metrics
     dist_matrix = torch.cdist(data, data, p=2)
     if metric == "submodlib":
         gamma = 1.0 / data.shape[1]

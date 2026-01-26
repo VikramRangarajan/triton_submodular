@@ -5,7 +5,7 @@ from apricot.functions import (
     FeatureBasedSelection as FB_Apricot,
 )
 from submodlib.functions import FacilityLocationFunction, FeatureBasedFunction
-from submodlib_cpp import FeatureBased as CONCAVE_FNS
+from submodlib_cpp import FeatureBased as CONCAVE_FNS  # ty: ignore[unresolved-import]
 
 from submodlibtesting.functions import FacilityLocation, FeatureBased
 from submodlibtesting.optimizers import OptimizerType, create_optimizer
