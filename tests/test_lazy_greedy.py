@@ -22,6 +22,7 @@ from submodlibtesting.functions import (
 )
 from submodlibtesting.optimizers import OptimizerType, create_optimizer
 from test_utils import compare_results, time, device
+import pytest
 
 
 @time
@@ -73,74 +74,92 @@ def generate_data(shape, triton_func, other_func):
     return X, X_gpu
 
 
-def test_lazy_greedy_submodlib():
-    np.random.seed(0)
-    trials = [
-        ((2, 10), 1),
-        ((127, 10), 126),
-        ((128, 10), 64),
-    ]
-    functions = [
-        (FacilityLocationFunction, FacilityLocation),
-        (FeatureBasedFunction, FeatureBased),
-        (GraphCutFunction, GraphCut),
-        (SetCoverFunction, MaxCoverage),
-    ]
-    kwargs = [
-        (
-            {"metric": "euclidean", "mode": "dense", "data_kwarg": "data"},
-            {"metric": "submodlib"},
-        ),
-        (
-            {"mode": CONCAVE_FNS.squareRoot, "data_kwarg": "features"},
-            {"concave_func": "sqrt"},
-        ),
-        (
-            {
-                "metric": "euclidean",
-                "mode": "dense",
-                "data_kwarg": "data",
-                "lambdaVal": 1.0,
-            },
-            {"metric": "submodlib"},
-        ),
-        (
-            {"data_kwarg": "cover_set"},
-            {},
-        ),
-    ]
-    for (submodlib_func, triton_func), (submodlib_kw, triton_kw) in zip(
-        functions, kwargs
-    ):
-        for (n, d), k in trials:
-            X, X_gpu = generate_data((n, d), triton_func, submodlib_func)
-            out1 = run_submodlib(submodlib_func, X, k, submodlib_kw, (n, d))
-            out2 = run_gpu(triton_func, X_gpu, k, "LazyGreedyTriton", triton_kw)
-            compare_results(submodlib=out1, triton=out2)
+TRIALS = [
+    ((2, 10), 1),
+    ((127, 10), 126),
+    ((128, 10), 64),
+]
+
+submodlib_functions = [
+    (FacilityLocationFunction, FacilityLocation),
+    (FeatureBasedFunction, FeatureBased),
+    (GraphCutFunction, GraphCut),
+    (SetCoverFunction, MaxCoverage),
+]
+submodlib_kwargs = [
+    (
+        {"metric": "euclidean", "mode": "dense", "data_kwarg": "data"},
+        {"metric": "submodlib"},
+    ),
+    (
+        {"mode": CONCAVE_FNS.squareRoot, "data_kwarg": "features"},
+        {"concave_func": "sqrt"},
+    ),
+    (
+        {
+            "metric": "euclidean",
+            "mode": "dense",
+            "data_kwarg": "data",
+            "lambdaVal": 1.0,
+        },
+        {"metric": "submodlib"},
+    ),
+    (
+        {"data_kwarg": "cover_set"},
+        {},
+    ),
+]
+submodlib_inputs = []
+for (submodlib_func, triton_func), (submodlib_kw, triton_kw) in zip(
+    submodlib_functions, submodlib_kwargs
+):
+    for (n, d), k in TRIALS:
+        submodlib_inputs.append(
+            (submodlib_func, triton_func, submodlib_kw, triton_kw, n, d, k)
+        )
 
 
-def test_lazy_greedy_apricot():
+@pytest.mark.parametrize(
+    "submodlib_func,triton_func,submodlib_kw,triton_kw,n,d,k", submodlib_inputs
+)
+def test_lazy_greedy_submodlib(
+    submodlib_func, triton_func, submodlib_kw, triton_kw, n, d, k
+):
     np.random.seed(0)
-    trials = [
-        ((2, 10), 1),
-        ((127, 10), 126),
-        ((128, 10), 64),
-    ]
-    functions = [
-        (FLF_Apricot, FacilityLocation),
-        (FB_Apricot, FeatureBased),
-        (GC_Apricot, GraphCut),
-        (MC_Apricot, MaxCoverage),
-    ]
-    kwargs = [
-        ({"metric": "euclidean"}, {"metric": "apricot"}),
-        ({"concave_func": "sqrt"}, {"concave_func": "sqrt"}),
-        ({"metric": "euclidean"}, {"metric": "apricot"}),
-        ({}, {}),
-    ]
-    for (apricot_func, triton_func), (apricot_kw, triton_kw) in zip(functions, kwargs):
-        for (n, d), k in trials:
-            X, X_gpu = generate_data((n, d), triton_func, apricot_func)
-            out1 = run_apricot(apricot_func, X, k, apricot_kw)
-            out2 = run_gpu(triton_func, X_gpu, k, "LazyGreedyTriton", triton_kw)
-            compare_results(apricot=out1, triton=out2)
+    X, X_gpu = generate_data((n, d), triton_func, submodlib_func)
+    out1 = run_submodlib(submodlib_func, X, k, submodlib_kw, (n, d))
+    out2 = run_gpu(triton_func, X_gpu, k, "LazyGreedyTriton", triton_kw)
+    compare_results(submodlib=out1, triton=out2)
+
+
+apricot_functions = [
+    (FLF_Apricot, FacilityLocation),
+    (FB_Apricot, FeatureBased),
+    (GC_Apricot, GraphCut),
+    (MC_Apricot, MaxCoverage),
+]
+apricot_kwargs = [
+    ({"metric": "euclidean"}, {"metric": "apricot"}),
+    ({"concave_func": "sqrt"}, {"concave_func": "sqrt"}),
+    ({"metric": "euclidean"}, {"metric": "apricot"}),
+    ({}, {}),
+]
+apricot_inputs = []
+for (apricot_func, triton_func), (apricot_kw, triton_kw) in zip(
+    apricot_functions, apricot_kwargs
+):
+    for (n, d), k in TRIALS:
+        apricot_inputs.append(
+            (apricot_func, triton_func, apricot_kw, triton_kw, n, d, k)
+        )
+
+
+@pytest.mark.parametrize(
+    "apricot_func,triton_func,apricot_kw,triton_kw,n,d,k", apricot_inputs
+)
+def test_lazy_greedy_apricot(apricot_func, triton_func, apricot_kw, triton_kw, n, d, k):
+    np.random.seed(0)
+    X, X_gpu = generate_data((n, d), triton_func, apricot_func)
+    out1 = run_apricot(apricot_func, X, k, apricot_kw)
+    out2 = run_gpu(triton_func, X_gpu, k, "LazyGreedyTriton", triton_kw)
+    compare_results(apricot=out1, triton=out2)
