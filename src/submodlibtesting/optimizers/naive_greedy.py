@@ -3,6 +3,7 @@ import triton
 import triton.language as tl
 from functools import cache
 
+
 @cache
 def get_naive_greedy_kernel(calculate_gains_fn, update_gains_fn):
     @triton.jit
@@ -12,6 +13,7 @@ def get_naive_greedy_kernel(calculate_gains_fn, update_gains_fn):
         max_values_ptr,
         out_indices_ptr,
         gains_out_ptr,
+        indices_ptr,
         n: tl.constexpr,
         d: tl.constexpr,
         budget: tl.constexpr,
@@ -26,12 +28,13 @@ def get_naive_greedy_kernel(calculate_gains_fn, update_gains_fn):
 
         for i in range(budget):
             # Calculate all gains and get the argmax
-
+            current_pool_size = n - i
             best_gain = -torch.inf
             best_gain_idx = -1
-            for n_off in range(0, n, BLOCK_N):
+            for n_off in range(0, current_pool_size, BLOCK_N):
                 idxs = n_off + n_range
-                idx_mask = idxs < n
+                idx_mask = idxs < current_pool_size
+                idxs = tl.load(indices_ptr + idxs, mask=idx_mask)
                 gains = calculate_gains_fn(
                     data_ptr,
                     idxs,
@@ -51,8 +54,10 @@ def get_naive_greedy_kernel(calculate_gains_fn, update_gains_fn):
                 best_gain = tl.where(update, max_block, best_gain)
                 best_gain_idx = tl.where(update, argmax_block + n_off, best_gain_idx)
 
+            global_best_idx = tl.load(indices_ptr + best_gain_idx)
+
             update_gains_fn(
-                data_ptr + d * best_gain_idx,
+                data_ptr + d * global_best_idx,
                 current_values_ptr,
                 max_values_ptr,
                 n,
@@ -61,8 +66,12 @@ def get_naive_greedy_kernel(calculate_gains_fn, update_gains_fn):
                 BLOCK_D,
                 threshold,
             )
-            tl.store(out_indices_ptr + idx, best_gain_idx)
+            tl.store(out_indices_ptr + idx, global_best_idx)
             tl.store(gains_out_ptr + idx, best_gain)
+
+            last_idx = current_pool_size - 1
+            last_index = tl.load(indices_ptr + last_idx)
+            tl.store(indices_ptr + best_gain_idx, last_index)
             idx += 1
             remaining_budget -= 1
 
@@ -87,6 +96,7 @@ class NaiveGreedyTriton:
         current_values, max_values = self.function.initial_buffers()
         out_indices = torch.zeros(budget, device=dev, dtype=torch.long)
         gains_out = torch.zeros(budget, device=dev, dtype=dt)
+        indices = torch.arange(n, device=dev, dtype=torch.long)
 
         naive_greedy_kernel(
             data,
@@ -94,6 +104,7 @@ class NaiveGreedyTriton:
             max_values,
             out_indices,
             gains_out,
+            indices,
             n=n,
             d=d,
             budget=budget,
