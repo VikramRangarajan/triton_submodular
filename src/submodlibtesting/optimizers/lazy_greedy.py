@@ -4,7 +4,6 @@ import triton.language as tl
 from functools import cache
 
 
-# Helper functions from original lazy_greedy.py
 @triton.jit
 def block_argmax(ptr, n: tl.constexpr, block_size: tl.constexpr):
     n_range = tl.arange(0, block_size)
