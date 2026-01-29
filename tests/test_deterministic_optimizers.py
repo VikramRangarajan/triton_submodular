@@ -185,15 +185,6 @@ apricot_kwargs = [
     ({}, {}),
 ]
 apricot_inputs = []
-for (apricot_func, triton_func), (apricot_kw, triton_kw) in zip(
-    apricot_functions, apricot_kwargs
-):
-    for (n, d), k in TRIALS:
-        apricot_inputs.append(
-            (apricot_func, triton_func, apricot_kw, triton_kw, n, d, k)
-        )
-
-apricot_inputs = []
 for apricot_opt, apricot_opt_kw, triton_opt, triton_opt_kw in apricot_optimizers:
     for (apricot_func, triton_func), (apricot_kw, triton_kw) in zip(
         apricot_functions, apricot_kwargs
