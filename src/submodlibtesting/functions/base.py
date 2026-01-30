@@ -17,6 +17,9 @@ class BaseFunction:
         max_values = torch.zeros_like(current_values)
         return current_values, max_values
 
+    def evaluate(self, idxs=None) -> torch.Tensor:
+        raise NotImplementedError()
+
 
 def compute_similarity_matrix(data, metric):
     # TODO: Add more metrics

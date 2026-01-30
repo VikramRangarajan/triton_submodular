@@ -60,3 +60,8 @@ class GraphCut(BaseGraphFunction):
         current_values = self.data.diag()
         row_sums = self.data.sum(dim=1)
         return current_values, row_sums
+
+    def evaluate(self, idxs=None) -> torch.Tensor:
+        if idxs is None:
+            idxs = slice(None)
+        return self.data[idxs].sum() - self.data[idxs][:, idxs].sum()

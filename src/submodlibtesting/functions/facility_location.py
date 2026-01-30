@@ -66,3 +66,8 @@ class FacilityLocation(BaseGraphFunction):
         metric: Literal["submodlib", "apricot"] = "submodlib",
     ):
         super().__init__(data, _calculate_gains_triton, _update_gains_triton, metric)
+
+    def evaluate(self, idxs=None) -> torch.Tensor:
+        if idxs is None:
+            idxs = slice(None)
+        return self.data[idxs].amax(1).sum()

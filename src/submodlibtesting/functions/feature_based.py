@@ -69,6 +69,23 @@ def log1p(x):
     return 1 + tl.log(x)
 
 
+def triton_elemwise_to_torch_inplace(func):
+    @triton.jit
+    def _kernel(x, n, BLOCK_N):
+        for off in range(0, n, BLOCK_N):
+            idxs = tl.arange(off, off + BLOCK_N)
+            x_block = tl.load(x + idxs, mask=idxs < n)
+            x_block = func(x_block)
+            tl.store(x + idxs, x_block, mask=idxs < n)
+
+    def _torch_func(x: torch.Tensor):
+        x = x.contiguous()
+        _kernel(x, x.numel(), 128)
+        return x
+
+    return _torch_func
+
+
 class FeatureBased(BaseFunction):
     def __init__(
         self,
@@ -80,5 +97,15 @@ class FeatureBased(BaseFunction):
             "sqrt": tl.sqrt,
             "sigmoid": tl.sigmoid,
         }.get(concave_func, concave_func)
+        self.torch_concave_func = {
+            "log": torch.log1p,
+            "sqrt": torch.sqrt,
+            "sigmoid": torch.sigmoid,
+        }.get(concave_func, triton_elemwise_to_torch_inplace(triton_concave_func))
         calc_gains = _calculate_gains_triton(triton_concave_func)
         super().__init__(data, calc_gains, _update_gains_triton)
+
+    def evaluate(self, idxs=None) -> torch.Tensor:
+        if idxs is None:
+            idxs = slice(None)
+        return self.torch_concave_func(self.data[idxs].sum(0)).sum()

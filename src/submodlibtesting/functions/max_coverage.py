@@ -59,3 +59,8 @@ class MaxCoverage(BaseFunction):
     def __init__(self, data: torch.Tensor, threshold: float = 1.0):
         super().__init__(data, _calculate_gains_triton, _update_gains_triton)
         self.threshold = threshold
+
+    def evaluate(self, idxs=None) -> torch.Tensor:
+        if idxs is None:
+            idxs = slice(None)
+        return torch.minimum(self.data[idxs], 1.0).sum()
