@@ -70,4 +70,4 @@ class FacilityLocation(BaseGraphFunction):
     def evaluate(self, idxs=None) -> torch.Tensor:
         if idxs is None:
             idxs = slice(None)
-        return self.data[idxs].amax(1).sum()
+        return self.data[idxs].amax(0).sum()

@@ -63,4 +63,5 @@ class MaxCoverage(BaseFunction):
     def evaluate(self, idxs=None) -> torch.Tensor:
         if idxs is None:
             idxs = slice(None)
-        return torch.minimum(self.data[idxs], 1.0).sum()
+        one = torch.ones((), dtype=self.data.dtype, device=self.data.device)
+        return torch.minimum(self.data[idxs].sum(0), one).sum()

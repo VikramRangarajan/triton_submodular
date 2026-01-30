@@ -1,4 +1,5 @@
 from typing import Literal, Union
+from functools import cache
 
 import torch
 import triton
@@ -7,6 +8,7 @@ import triton.language as tl
 from .base import BaseFunction
 
 
+@cache
 def _calculate_gains_triton(concave_func):
     @triton.jit
     def _kernel(
@@ -69,6 +71,7 @@ def log1p(x):
     return 1 + tl.log(x)
 
 
+@cache
 def triton_elemwise_to_torch_inplace(func):
     @triton.jit
     def _kernel(x, n, BLOCK_N):
@@ -80,7 +83,7 @@ def triton_elemwise_to_torch_inplace(func):
 
     def _torch_func(x: torch.Tensor):
         x = x.contiguous()
-        _kernel(x, x.numel(), 128)
+        _kernel[(1,)](x, x.numel(), 128)
         return x
 
     return _torch_func

@@ -15,7 +15,7 @@ def time(f):
         for _ in range(N):
             synchronize()
             start_time = perf_counter()
-            out = f(*args, **kwargs)
+            out, func = f(*args, **kwargs)
             synchronize()
             end_time = perf_counter()
             if isinstance(out, list) and isinstance(out[0], tuple):
@@ -35,7 +35,7 @@ def time(f):
             assert (subsets[0] == subsets[i]).all(), "NONDETERMINISM!!!"
         mean_time = np.mean(times)
         print(f"{f.__name__} - Time taken: {mean_time:.4f} total")
-        return (subset, gains)
+        return (subset, gains), func
 
     return wrapper
 

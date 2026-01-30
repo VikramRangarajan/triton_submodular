@@ -46,14 +46,14 @@ def run_submodlib(function, optimizer, opt_kwargs, X, subset_size, func_kwargs, 
     out = obj.maximize(
         budget=subset_size, optimizer=optimizer, show_progress=False, **opt_kwargs
     )
-    return out
+    return out, obj
 
 
 @time
 def run_apricot(function, X, subset_size, func_kwargs):
     obj = function(subset_size, **func_kwargs)
     out = obj.fit(X)
-    return out.ranking, out.gains
+    return (out.ranking, out.gains), obj
 
 
 @time
@@ -61,7 +61,7 @@ def run_gpu(function, X, subset_size, opt: OptimizerType, opt_kwargs, func_kwarg
     func = function(X, **func_kwargs)
     optimizer = create_optimizer(opt, func, **opt_kwargs)
     out = optimizer.maximize(subset_size)
-    return out
+    return out, func
 
 
 def generate_data(shape, triton_func, other_func):
@@ -163,9 +163,12 @@ def test_naive_greedy_submodlib(
 ):
     np.random.seed(0)
     X, X_gpu = generate_data((n, d), triton_func, sml_func)
-    out1 = run_submodlib(sml_func, sml_opt, sml_opt_kw, X, k, sml_kw, (n, d))
-    out2 = run_gpu(triton_func, X_gpu, k, triton_opt, triton_opt_kw, triton_kw)
+    out1, func1 = run_submodlib(sml_func, sml_opt, sml_opt_kw, X, k, sml_kw, (n, d))
+    out2, func2 = run_gpu(triton_func, X_gpu, k, triton_opt, triton_opt_kw, triton_kw)
     compare_results(submodlib=out1, triton=out2)
+    eval_1 = func2.evaluate(torch.from_numpy(out1[0]).to(device()))
+    eval_2 = func2.evaluate(out2[0])
+    assert torch.allclose(eval_1, eval_2, rtol=0.01)
 
 
 apricot_optimizers = [
@@ -227,6 +230,9 @@ def test_naive_greedy_apricot(
     np.random.seed(0)
     X, X_gpu = generate_data((n, d), triton_func, apricot_func)
     apricot_kw |= {"optimizer": apricot_opt} | apricot_opt_kw
-    out1 = run_apricot(apricot_func, X, k, apricot_kw)
-    out2 = run_gpu(triton_func, X_gpu, k, triton_opt, triton_opt_kw, triton_kw)
+    out1, func1 = run_apricot(apricot_func, X, k, apricot_kw)
+    out2, func2 = run_gpu(triton_func, X_gpu, k, triton_opt, triton_opt_kw, triton_kw)
     compare_results(apricot=out1, triton=out2)
+    eval_1 = func2.evaluate(torch.from_numpy(out1[0]).to(device()))
+    eval_2 = func2.evaluate(out2[0])
+    assert torch.allclose(eval_1, eval_2, rtol=0.01)
