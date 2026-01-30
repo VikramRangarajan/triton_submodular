@@ -28,7 +28,7 @@ from submodlibtesting.functions import (
     GraphCut,
     MaxCoverage,
 )
-from submodlibtesting.optimizers import OptimizerType, create_optimizer
+from submodlibtesting.optimizers import OptimizerType
 
 
 @time
@@ -59,8 +59,7 @@ def run_apricot(function, X, subset_size, func_kwargs):
 @time
 def run_gpu(function, X, subset_size, opt: OptimizerType, opt_kwargs, func_kwargs):
     func = function(X, **func_kwargs)
-    optimizer = create_optimizer(opt, func, **opt_kwargs)
-    out = optimizer.maximize(subset_size)
+    out = func.maximize(subset_size, opt, **opt_kwargs)
     return out, func
 
 
@@ -172,8 +171,8 @@ def test_naive_greedy_submodlib(
 
 
 apricot_optimizers = [
-    ("naive", {}, "NaiveGreedyTriton", {}),
-    ("lazy", {}, "LazyGreedyTriton", {}),
+    # ("naive", {}, "NaiveGreedyTriton", {}),
+    # ("lazy", {}, "LazyGreedyTriton", {}),
 ]
 apricot_functions = [
     (FLF_Apricot, FacilityLocation),

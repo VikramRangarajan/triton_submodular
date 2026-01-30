@@ -1,4 +1,5 @@
 import torch
+from ..optimizers import create_optimizer, OptimizerType
 
 
 class BaseFunction:
@@ -19,6 +20,10 @@ class BaseFunction:
 
     def evaluate(self, idxs=None) -> torch.Tensor:
         raise NotImplementedError()
+
+    def maximize(self, budget: int, optimizer_type: OptimizerType, **kwargs):
+        optimizer = create_optimizer(optimizer_type, self, **kwargs)
+        return optimizer.maximize(budget)
 
 
 def compute_similarity_matrix(data, metric):

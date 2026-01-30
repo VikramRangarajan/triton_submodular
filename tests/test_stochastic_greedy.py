@@ -8,8 +8,7 @@ import torch
 @time
 def run_triton(X, subset_size: int, epsilon: float = 0.1):
     obj = FacilityLocation(X, "submodlib")
-    optimizer = create_optimizer("StochasticGreedyTriton", obj, epsilon=0.1)
-    out = optimizer.maximize(subset_size)
+    out = obj.maximize(subset_size, "StochasticGreedyTriton", epsilon=0.1)
     return out, obj
 
 
