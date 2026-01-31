@@ -3,14 +3,8 @@ import pytest
 import torch
 from apricot.functions import (
     FacilityLocationSelection as FLF_Apricot,
-)
-from apricot.functions import (
     FeatureBasedSelection as FB_Apricot,
-)
-from apricot.functions import (
     GraphCutSelection as GC_Apricot,
-)
-from apricot.functions import (
     MaxCoverageSelection as MC_Apricot,
 )
 from submodlib.functions import (
@@ -20,7 +14,14 @@ from submodlib.functions import (
     SetCoverFunction,
 )
 from submodlib_cpp import FeatureBased as CONCAVE_FNS  # ty: ignore[unresolved-import]
-from test_utils import compare_results, device, time
+from test_utils import (
+    compare_results,
+    device,
+    generate_data,
+    run_apricot,
+    run_gpu,
+    run_submodlib,
+)
 
 from submodlibtesting.functions import (
     FacilityLocation,
@@ -28,58 +29,6 @@ from submodlibtesting.functions import (
     GraphCut,
     MaxCoverage,
 )
-from submodlibtesting.optimizers import OptimizerType
-
-
-@time
-def run_submodlib(function, optimizer, opt_kwargs, X, subset_size, func_kwargs, shape):
-    n, d = shape
-    data_kwarg = func_kwargs["data_kwarg"]
-    func_kwargs[data_kwarg] = X
-    func_kwargs = {k: v for k, v in func_kwargs.items() if k != "data_kwarg"}
-    if function is FeatureBasedFunction:
-        func_kwargs["numFeatures"] = d
-        func_kwargs["sparse"] = False
-    if function is SetCoverFunction:
-        func_kwargs["num_concepts"] = d
-    obj = function(n=n, **func_kwargs)
-    out = obj.maximize(
-        budget=subset_size, optimizer=optimizer, show_progress=False, **opt_kwargs
-    )
-    return out, obj
-
-
-@time
-def run_apricot(function, X, subset_size, func_kwargs):
-    obj = function(subset_size, **func_kwargs)
-    out = obj.fit(X)
-    return (out.ranking, out.gains), obj
-
-
-@time
-def run_gpu(function, X, subset_size, opt: OptimizerType, opt_kwargs, func_kwargs):
-    func = function(X, **func_kwargs)
-    out = func.maximize(subset_size, opt, **opt_kwargs)
-    return out, func
-
-
-def generate_data(shape, triton_func, other_func):
-    if triton_func is MaxCoverage:
-        X = np.random.choice(2, shape)
-        X_gpu = torch.from_numpy(X).to(device()).float()
-        if other_func is MC_Apricot:
-            X = X.astype(np.float32)
-        else:  # other_func is SetCoverFunction
-            X = [set(np.where(x)[0].tolist()) for x in X]
-        return X, X_gpu
-
-    X = np.random.uniform(0, 10, size=shape).astype(np.float32)
-    X_gpu = torch.from_numpy(X).to(device())
-    if other_func is FeatureBasedFunction:
-        X_min, X_max = X_gpu.amin(0), X_gpu.amax(0)
-        X_gpu = (X_gpu - X_min) / (X_max - X_min)
-    return X, X_gpu
-
 
 TRIALS = [
     ((2, 10), 1),
@@ -171,8 +120,8 @@ def test_naive_greedy_submodlib(
 
 
 apricot_optimizers = [
-    # ("naive", {}, "NaiveGreedyTriton", {}),
-    # ("lazy", {}, "LazyGreedyTriton", {}),
+    ("naive", {}, "NaiveGreedyTriton", {}),
+    ("lazy", {}, "LazyGreedyTriton", {}),
 ]
 apricot_functions = [
     (FLF_Apricot, FacilityLocation),

@@ -1,4 +1,5 @@
 from math import log
+from typing import Optional
 
 import torch
 from functools import cache
@@ -6,6 +7,7 @@ from functools import cache
 
 import triton
 import triton.language as tl
+import numpy as np
 
 
 @cache
@@ -90,9 +92,17 @@ def get_stochastic_greedy_kernel(calculate_gains_fn, update_gains_fn):
 
 
 class StochasticGreedyTriton:
-    def __init__(self, function, epsilon: float = 0.1):
+    def __init__(
+        self,
+        function,
+        epsilon: float = 0.1,
+        testing: bool = False,
+        seed: Optional[int] = None,
+    ):
         self.function = function
         self.epsilon = epsilon
+        self.testing = testing
+        self.seed = seed
 
     def maximize(self, budget: int) -> tuple[torch.Tensor, torch.Tensor]:
         threshold = getattr(self.function, "threshold", None)
@@ -110,7 +120,9 @@ class StochasticGreedyTriton:
         out_gains = torch.zeros(budget, device=dev, dtype=dt)
         sample_size = int((n / budget) * -log(self.epsilon))
         sample_size = max(1, min(sample_size, n))
-        gen = torch.Generator(device=data.device).manual_seed(123)
+        gen = torch.Generator(device=data.device)
+        if self.seed is not None:
+            gen = gen.manual_seed(self.seed)
         _, samples = (
             torch.empty((budget, n), device=dev, dtype=dt)
             .uniform_(0.1, 1, generator=gen)  # Uniform between eps and 1
@@ -119,6 +131,16 @@ class StochasticGreedyTriton:
             # topk of independent uniform numbers gives uniform sampling w/o/r
             .topk(sample_size, sorted=False)
         )
+        if self.testing:
+            # Used for 1:1 testing against apricot-select
+            samples_list = []
+            rs = np.random.RandomState(self.seed)
+            for i in range(budget):
+                true_sample_size = min(sample_size, n - i)
+                sample = rs.choice(n, true_sample_size, replace=False)
+                sample = np.pad(sample, (0, sample_size - true_sample_size))
+                samples_list.append(sample)
+            samples = torch.from_numpy(np.array(samples_list)).to(samples)
         fn(
             data,
             current_values,
