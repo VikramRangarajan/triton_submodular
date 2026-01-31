@@ -29,6 +29,7 @@ def get_stochastic_greedy_kernel(calculate_gains_fn, update_gains_fn):
         BLOCK_D: tl.constexpr,
         BLOCK_S: tl.constexpr,
         threshold: tl.constexpr,
+        testing: tl.constexpr,
     ):
         s_range = tl.arange(0, BLOCK_S)
 
@@ -37,7 +38,7 @@ def get_stochastic_greedy_kernel(calculate_gains_fn, update_gains_fn):
             true_sample_size = min(sample_size, current_pool_size)
             best_gain = -float("inf")
             best_j = torch.iinfo(torch.long).max  # will crash on memory error
-            for s_off in range(0, sample_size, BLOCK_S):
+            for s_off in range(0, true_sample_size, BLOCK_S):
                 # Compute gains for all samples (vector)
                 j = s_off + s_range
                 j_mask = j < true_sample_size
@@ -86,7 +87,18 @@ def get_stochastic_greedy_kernel(calculate_gains_fn, update_gains_fn):
 
             last_idx = current_pool_size - 1
             last_ind = tl.load(indices_ptr + last_idx)
-            tl.store(indices_ptr + global_best_idx, last_ind)
+            if testing:
+                # Match apricot behavior of sliding everything over
+                # Keeps invariant that indices_ptr remains sorted at all iters
+                # tl.store(indices_ptr + global_best_idx, last_ind)
+                tl.store(indices_ptr + global_best_idx, n+1)
+                n_range = tl.arange(0, triton.next_power_of_2(n))
+                full_idxs = tl.load(indices_ptr + n_range, mask=n_range < n, other=n+1)
+                full_idxs = tl.sort(full_idxs, 0)
+                tl.store(indices_ptr + n_range, full_idxs, mask=n_range < n)
+            else:
+                tl.store(indices_ptr + global_best_idx, last_ind)
+
 
     return _kernel
 
@@ -137,7 +149,7 @@ class StochasticGreedyTriton:
             rs = np.random.RandomState(self.seed)
             for i in range(budget):
                 true_sample_size = min(sample_size, n - i)
-                sample = rs.choice(n, true_sample_size, replace=False)
+                sample = rs.choice(n - i, true_sample_size, replace=False)
                 sample = np.pad(sample, (0, sample_size - true_sample_size))
                 samples_list.append(sample)
             samples = torch.from_numpy(np.array(samples_list)).to(samples)
@@ -157,5 +169,6 @@ class StochasticGreedyTriton:
             128,
             128,
             threshold,
+            self.testing,
         )
         return out_indices, out_gains

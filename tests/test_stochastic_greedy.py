@@ -16,15 +16,15 @@ import torch
 import pytest
 
 TRIALS = [
-    # ((2, 10), 1),
-    # ((127, 10), 126),
+    ((2, 10), 1),
+    ((127, 10), 126),
     ((128, 10), 64),
 ]
 apricot_functions = [
     (FLF_Apricot, FacilityLocation),
-    # (FB_Apricot, FeatureBased),
-    # (GC_Apricot, GraphCut),
-    # (MC_Apricot, MaxCoverage),
+    (FB_Apricot, FeatureBased),
+    (GC_Apricot, GraphCut),
+    (MC_Apricot, MaxCoverage),
 ]
 apricot_kwargs = [
     ({"metric": "euclidean"}, {"metric": "apricot"}),
@@ -68,7 +68,7 @@ def test_naive_greedy_apricot(
     EPS = 0.1
     apricot_kw |= {
         "optimizer": "stochastic",
-        "optimizer_kwds": {"epsilon": 1 - EPS},
+        "optimizer_kwds": {"epsilon": EPS},
         "random_state": 123,
     }
     out1, func1 = run_apricot(apricot_func, X, k, apricot_kw)
