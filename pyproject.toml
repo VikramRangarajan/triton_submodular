@@ -1,5 +1,5 @@
 [project]
-name = "submodlibtesting"
+name = "triton_submodular"
 version = "0.1.0"
 description = "A Triton implementation of greedy submodular algorithms using fused GPU kernels"
 readme = "README.md"

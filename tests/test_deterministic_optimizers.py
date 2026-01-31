@@ -23,7 +23,7 @@ from test_utils import (
     run_submodlib,
 )
 
-from submodlibtesting.functions import (
+from triton_submodular.functions import (
     FacilityLocation,
     FeatureBased,
     GraphCut,

@@ -3,8 +3,8 @@ import torch
 import pandas as pd
 from time import perf_counter
 from apricot.functions import MaxCoverageSelection as MC_Apricot
-from submodlibtesting.functions import MaxCoverage
-from submodlibtesting.optimizers import OptimizerType
+from triton_submodular.functions import MaxCoverage
+from triton_submodular.optimizers import OptimizerType
 from submodlib.functions import FeatureBasedFunction, SetCoverFunction
 
 
