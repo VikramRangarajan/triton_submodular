@@ -18,7 +18,6 @@ def get_stochastic_greedy_kernel(calculate_gains_fn, update_gains_fn):
         current_values_ptr,
         max_values_ptr,
         indices_ptr,
-        tmp_indices_ptr,
         out_indices_ptr,
         out_gains_ptr,
         samples_ptr,
@@ -37,7 +36,7 @@ def get_stochastic_greedy_kernel(calculate_gains_fn, update_gains_fn):
         for i in range(budget):
             current_pool_size = n - i
             true_sample_size = min(sample_size, current_pool_size)
-            best_gain = -float("inf")
+            best_gain = -torch.inf
             best_j = torch.iinfo(torch.long).max  # will crash on memory error
             for s_off in range(0, true_sample_size, BLOCK_S):
                 # Compute gains for all samples (vector)
@@ -50,7 +49,7 @@ def get_stochastic_greedy_kernel(calculate_gains_fn, update_gains_fn):
                 gains_vec = calculate_gains_fn(
                     data_ptr,
                     val_global,
-                    j < true_sample_size,
+                    j_mask,
                     current_values_ptr,
                     max_values_ptr,
                     n,
@@ -60,7 +59,7 @@ def get_stochastic_greedy_kernel(calculate_gains_fn, update_gains_fn):
                     BLOCK_S,
                     threshold,
                 )
-                gains_vec = tl.where(j < true_sample_size, gains_vec, -torch.inf)
+                gains_vec = tl.where(j_mask, gains_vec, -torch.inf)
 
                 # Argmax over gains (vector reduction)
                 block_best_gain, block_best_j = tl.max(
@@ -86,27 +85,19 @@ def get_stochastic_greedy_kernel(calculate_gains_fn, update_gains_fn):
             tl.store(out_indices_ptr + i, global_best)
             tl.store(out_gains_ptr + i, best_gain)
 
-            last_idx = current_pool_size - 1
-            last_ind = tl.load(indices_ptr + last_idx)
             if testing:
                 # Match apricot behavior of sliding everything over
                 # Keeps invariant that indices_ptr remains sorted at all iters
-                # tl.store(indices_ptr + global_best_idx, last_ind)
-                n_range = tl.arange(0, BLOCK_N)
-                for n_off in range(0, n, BLOCK_N):
-                    idxs2 = n_off + n_range
-                    slide_offset = tl.where(idxs2 < global_best_idx, idxs2, idxs2 + 1)
-                    slide_mask = slide_offset < n
-                    new = tl.load(indices_ptr + slide_offset, mask=slide_mask, other=0)
-                    tl.store(tmp_indices_ptr + idxs2, new, mask=idxs2 < n)
-                for n_off in range(0, n, BLOCK_N):
-                    idxs3 = n_off + n_range
-                    mask3 = idxs3 < n
-                    loaded = tl.load(tmp_indices_ptr + idxs3, mask=mask3)
-                    tl.store(indices_ptr + idxs3, loaded, mask=mask3)
+                n_range = tl.arange(0, triton.next_power_of_2(n))  # type: ignore
+                big_mask = n_range < n
+                vals = tl.load(indices_ptr + n_range, mask=big_mask, other=n + 1)
+                vals = tl.where(n_range == global_best_idx, n + 1, vals)
+                vals = tl.sort(vals)
+                tl.store(indices_ptr + n_range, vals, mask=big_mask)
             else:
+                last_idx = current_pool_size - 1
+                last_ind = tl.load(indices_ptr + last_idx)
                 tl.store(indices_ptr + global_best_idx, last_ind)
-
 
     return _kernel
 
@@ -166,7 +157,6 @@ class StochasticGreedyTriton:
             current_values,
             max_values,
             indices,
-            indices.clone(),
             out_indices,
             out_gains,
             samples,
