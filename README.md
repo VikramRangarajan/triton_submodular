@@ -1,52 +1,68 @@
-# Python Facility Location Function Implementation
+# Triton Implementation of Greedy Optimization of Submodular Functions
 
-This is a python-only implementation of the FLF from [submodlib](https://github.com/decile-team/submodlib/). submodlib is not properly distributed for any python versions >3.9, and it's unnecessarily slow. The intended use is for coreset selection in deep learning.
+This is a python-only implementation of [submodlib](https://github.com/decile-team/submodlib/) and [apricot](https://github.com/jmschrei/apricot/).
 
-This uses numpy cdist to calculate the pairwise distances between points, which is much faster than submodlib. The lazy greedy optimizer is also implemented and is a 1:1 implementation of submodlib. The optimizer is slower, but the initialization here is much faster.
+This library provides fused kernels for every (function, optimizer) pair available by dynamically generating them.
 
-There is a triton cuda kernel for FLF with the stochastic random algorithm. It outperforms submodlib in the similarity matrix creation (we use torch.cdist) and the greedy selection. On top of this, there is no h2d or d2h transfers making it suitable for deep learning and coreset selection.
+## Installation
 
-# Function State Lists
-- All have:
-  - current_values, a (d,) vector
-  - current_concave_values, a (d,) vector
-- All graph functions have a (n, n) similarity matrix instead of the normal (n, d) data
-- Graph Cut:
-  - row_sums which is calculated at the beginning, which is alpha * sim_matrix.sum(axis=1). This is needed by calculate_gains.
-  - current_values, an (n,) vector initialized as sim_matrix.diagonal()
-- Facility Location:
-  - current_values, an (n,) vector
-- Feature Based:
-  - Just current_values, but uses a concave function which can likely be done online
-- Max Coverage:
-  - No changes
-- Saturated Coverage:
-  - Has a max values, but this does not update
+```bash
+pip install triton_submodular
+```
 
-For the calculate_gains signature, we need:
-- Data (n x d ptr)
-- idxs (vector of indices)
-- idx_mask (since idxs is statically shaped)
-- current_values
-- max_values, an (d,) vector (for saturated coverage and graph cut)
-- constexprs: n, d, block_n, block_d, n_idx
-- It returns a vector with same length as idxs with the gain for each of the idxs datapoints
-- A self.threshold for max coverage (do later)
-- NOTE: idxs will have to be statically shaped, so either 1 or a block size.
+or with uv,
 
-For the update signature, we need:
-- Data (d,) vector
-- current_values a (d,) vector
-- max_values an (d,) vector (for saturated coverage and graph cut)
-- constexprs: n, d, block_n, block_d
-- threshold (for max coverage, do later)
+As a package dependency:
+```bash
+uv add triton_submodular
+```
+For a venv:
+```bash
+uv pip install triton_submodular
+```
 
-After, update should store the best_idx and best_gain in the output (probably won't be included) and make the best_idx invalid to choose afterward
+## Features
+- Functions:
+  - Facility Location
+  - Graph Cut
+  - Feature Based
+  - Max Coverage
+- Optimizers:
+  - Naive Greedy
+  - Stochastic Greedy
+  - Lazy Greedy
 
-The kernel signature should have:
-- Data (n x d)
-- out_indices and out_gains (budget,) vectors.
-- current_values (d,) vector
-- max_values (d,) vector
-- Everything else
-- constexprs: n, d, budget, block_n, block_d, others
+## Example Usage
+```python
+import torch
+from triton_submodular import FacilityLocation
+
+X = torch.randn(100, 10, device="cuda", dtype=torch.float32)
+
+fn = FacilityLocation(X) # generates euclidean similarity matrix by default
+
+indices, gains = fn.maximize(10, "LazyGreedyTriton")
+
+X_subset = X[indices]
+```
+This will take the data (100 points, 10 dimensional) and greedy select 10 points using the lazy greedy optimizer
+which tries to maximize the facility location function.
+
+## Testing
+
+Run `uv run pytest -n auto`
+
+Deterministic optimizers are tested to be 1:1 against both apricot and submodlib's implementations.
+Random algorithms (currently only stochastic greedy) are only tested against apricot, as submodlib uses
+C's `rand()` function, making reproduction difficult.
+
+
+NOTE: The stochastic greedy optimizer with the graphcut function currently does not match 1:1 to apricot's implementation.
+
+## Roadmap
+- Add more submodular functions
+- Add more optimizers
+- Add more similarity metrics to graph functions that require a similarity matrix
+- Add knapsack constraints
+- Add sparse matrix support (maybe)
+- Add streaming optimization (maybe)

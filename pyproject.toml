@@ -8,6 +8,10 @@ dependencies = [
     "numpy>=2.0.2",
     "torch>=2.8.0",
 ]
+license = "MIT"
+authors = [
+  { name="Vikram Rangarajan", email="rangarav@purdue.edu" },
+]
 
 [build-system]
 requires = ["uv_build>=0.9.26,<0.10.0"]
@@ -26,12 +30,9 @@ dev = [
 
 [tool.uv.sources]
 torch = [
-    { index = "pytorch-cpu" },
+    { index = "pytorch-cu126" },
 ]
 [[tool.uv.index]]
-name = "pytorch-cpu"
+name = "pytorch-cu126"
 url = "https://download.pytorch.org/whl/cu126"
 explicit = true
-
-[tool.pytest]
-addopts = ["--import-mode=importlib"]
