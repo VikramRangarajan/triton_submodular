@@ -20,6 +20,10 @@ For a venv:
 ```bash
 uv pip install triton_submodular
 ```
+For older GPUs (like pascal), you need to specify the cu126 wheel for pytorch:
+```bash
+uv pip install triton_submodular --torch-backend=cu126
+```
 
 ## Features
 - Functions:
@@ -35,7 +39,7 @@ uv pip install triton_submodular
 ## Example Usage
 ```python
 import torch
-from triton_submodular import FacilityLocation
+from triton_submodular.functions import FacilityLocation
 
 X = torch.randn(100, 10, device="cuda", dtype=torch.float32)
 
@@ -50,7 +54,7 @@ which tries to maximize the facility location function.
 
 ## Testing
 
-Run `uv run pytest -n auto`
+Clone and run `uv run -p 3.9 pytest -n auto`. Requires a GPU with CUDA support.
 
 Deterministic optimizers are tested to be 1:1 against both apricot and submodlib's implementations.
 Random algorithms (currently only stochastic greedy) are only tested against apricot, as submodlib uses
