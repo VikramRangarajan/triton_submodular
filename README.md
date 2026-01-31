@@ -64,9 +64,10 @@ C's `rand()` function, making reproduction difficult.
 NOTE: The stochastic greedy optimizer with the graphcut function currently does not match 1:1 to apricot's implementation.
 
 ## Roadmap
-- Add more submodular functions
-- Add more optimizers
-- Add more similarity metrics to graph functions that require a similarity matrix
-- Add knapsack constraints
-- Add sparse matrix support (maybe)
-- Add streaming optimization (maybe)
+- [ ] Benchmarks and optimizations
+- [ ] Add more submodular functions
+- [ ] Add more optimizers
+- [ ] Add more similarity metrics to graph functions that require a similarity matrix
+- [ ] Add knapsack constraints
+- [ ] Add sparse matrix support (maybe)
+- [ ] Add streaming optimization (maybe)

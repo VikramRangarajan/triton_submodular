@@ -14,6 +14,11 @@ authors = [
   { name="Vikram Rangarajan", email="rangarav@purdue.edu" },
 ]
 
+[project.urls]
+Homepage = "https://github.com/VikramRangarajan/triton_submodular/"
+Repository = "https://github.com/VikramRangarajan/triton_submodular.git"
+Issues = "https://github.com/VikramRangarajan/triton_submodular/issues"
+
 [build-system]
 requires = ["uv_build>=0.9.26,<0.10.0"]
 build-backend = "uv_build"
