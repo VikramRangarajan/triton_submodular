@@ -96,7 +96,7 @@ for submodlib_opt, submodlib_opt_kw, triton_opt, triton_opt_kw in submodlib_opti
     "sml_func,sml_opt,sml_opt_kw,triton_func,triton_opt,triton_opt_kw,sml_kw,triton_kw,n,d,k",
     submodlib_inputs,
 )
-def test_naive_greedy_submodlib(
+def test_deterministic_greedy_submodlib(
     sml_func,
     sml_opt,
     sml_opt_kw,
@@ -162,7 +162,7 @@ for apricot_opt, apricot_opt_kw, triton_opt, triton_opt_kw in apricot_optimizers
     "apricot_func,apricot_opt,apricot_opt_kw,triton_func,triton_opt,triton_opt_kw,apricot_kw,triton_kw,n,d,k",
     apricot_inputs,
 )
-def test_naive_greedy_apricot(
+def test_deterministic_greedy_apricot(
     apricot_func,
     apricot_opt,
     apricot_opt_kw,
