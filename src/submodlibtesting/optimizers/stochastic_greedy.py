@@ -18,6 +18,7 @@ def get_stochastic_greedy_kernel(calculate_gains_fn, update_gains_fn):
         current_values_ptr,
         max_values_ptr,
         indices_ptr,
+        tmp_indices_ptr,
         out_indices_ptr,
         out_gains_ptr,
         samples_ptr,
@@ -91,11 +92,18 @@ def get_stochastic_greedy_kernel(calculate_gains_fn, update_gains_fn):
                 # Match apricot behavior of sliding everything over
                 # Keeps invariant that indices_ptr remains sorted at all iters
                 # tl.store(indices_ptr + global_best_idx, last_ind)
-                tl.store(indices_ptr + global_best_idx, n+1)
-                n_range = tl.arange(0, triton.next_power_of_2(n))
-                full_idxs = tl.load(indices_ptr + n_range, mask=n_range < n, other=n+1)
-                full_idxs = tl.sort(full_idxs, 0)
-                tl.store(indices_ptr + n_range, full_idxs, mask=n_range < n)
+                n_range = tl.arange(0, BLOCK_N)
+                for n_off in range(0, n, BLOCK_N):
+                    idxs2 = n_off + n_range
+                    slide_offset = tl.where(idxs2 < global_best_idx, idxs2, idxs2 + 1)
+                    slide_mask = slide_offset < n
+                    new = tl.load(indices_ptr + slide_offset, mask=slide_mask, other=0)
+                    tl.store(tmp_indices_ptr + idxs2, new, mask=idxs2 < n)
+                for n_off in range(0, n, BLOCK_N):
+                    idxs3 = n_off + n_range
+                    mask3 = idxs3 < n
+                    loaded = tl.load(tmp_indices_ptr + idxs3, mask=mask3)
+                    tl.store(indices_ptr + idxs3, loaded, mask=mask3)
             else:
                 tl.store(indices_ptr + global_best_idx, last_ind)
 
@@ -158,6 +166,7 @@ class StochasticGreedyTriton:
             current_values,
             max_values,
             indices,
+            indices.clone(),
             out_indices,
             out_gains,
             samples,
