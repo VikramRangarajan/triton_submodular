@@ -1,6 +1,6 @@
 [project]
 name = "triton_submodular"
-version = "0.1.0"
+version = "0.1.0a1"
 description = "A Triton implementation of greedy submodular algorithms using fused GPU kernels"
 readme = "README.md"
 requires-python = ">=3.9"
