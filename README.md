@@ -299,10 +299,16 @@ Attempts to close it, all measured and all slower than the current warp-per-row 
 
 | variant | k=128 | k=512 |
 |---|---|---|
-| warp per row, 8 floats/lane per iteration (current) | **2.02 ms** | **7.55 ms** |
+| warp per row (current) | **2.02 ms** | **7.55 ms** |
 | block-wide row evaluation (256 threads per row) | 3.07 ms | 8.17 ms |
+| two warps per row, cross-warp combine per sample | - | 7.55 ms |
 | 16 floats/lane, chained accumulator | 5.50 ms | 21.8 ms |
 | 16 floats/lane, four independent accumulators | 5.50 ms | 21.8 ms |
+
+Two warps per row (each row split in half, partial sums combined through shared memory once per sample)
+was built and measured: it is correct and exactly break-even at k=512, because the extra two block syncs
+per sample cancel the streaming gain. It also makes the trip count diverge between warps, which puts
+block syncs inside a non-uniform loop, so it was not kept.
 
 Warp-per-row wins because it keeps many rows in flight; block-wide serializes rows behind block
 reductions, and the 16-float variants regress for reasons I did not isolate (the identical timing for the
