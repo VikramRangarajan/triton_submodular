@@ -382,7 +382,44 @@ def _build(m: int, w: int, blk: int, mode: int, thr: float):
         nsel = cutlass.Int32(1)
         p = cutlass.Int32(0)
         rounds = cutlass.Int32(0)
-        while cutlass.Boolean(nsel < k) & cutlass.Boolean(rounds < 64 * k):
+        while cutlass.Boolean(mode == 1) & cutlass.Boolean(nsel < k):
+            bg = big
+            bi = imax
+            il = cutlass.Int32(0)
+            while il < wa:
+                if cutlass.Boolean(ub[il] > big):
+                    gv = rs[r0 + il] - st[r0 + il]
+                    tok = r0 + il
+                    better = cutlass.Boolean(gv > bg) | (
+                        cutlass.Boolean(gv == bg) & cutlass.Boolean(tok < bi)
+                    )
+                    if better:
+                        bg = gv
+                        bi = tok
+                il += 1
+            if cutlass.Boolean(tidx == 0):
+                g_a[p * rec + bidx] = bg
+                t_a[p * rec + bidx] = bi
+            cute.arch.sync_threads()
+            phase = _grid_sync(bar, phase, T, leader)
+            bv, btok = _rec_best(g_a, t_a, p * rec, T, r1, j1, tidx, blk, half, big, imax)
+            if cutlass.Boolean(tidx == 0):
+                if cutlass.Boolean(bidx == 0):
+                    sout[nsel] = btok
+                    gout[nsel] = bv
+            if cutlass.Boolean(btok < n):
+                step_state(st, s, btok, tidx, m, blk)
+                if cutlass.Boolean(r0 <= btok) & cutlass.Boolean(btok < r0 + wa):
+                    if cutlass.Boolean(tidx == 0):
+                        ub[btok - r0] = big
+            cute.arch.sync_threads()
+            p = p ^ cutlass.Int32(1)
+            nsel = nsel + cutlass.Int32(1)
+        while (
+            cutlass.Boolean(mode != 1)
+            & cutlass.Boolean(nsel < k)
+            & cutlass.Boolean(rounds < 64 * k)
+        ):
             rounds = rounds + cutlass.Int32(1)
             cv, ci, uv, ui2 = tile_top2(ub, ui, r1, j1, r2, j2, tidx, half, pw, blk)
             have = cutlass.Boolean(ci < r0 + wa) & cutlass.Boolean(cv > neg)
@@ -445,6 +482,14 @@ def _build(m: int, w: int, blk: int, mode: int, thr: float):
                 if have:
                     if cutlass.Boolean(tidx == 0):
                         ub[loc] = g
+                if sure:
+                    if mode == 1:
+                        if cutlass.Boolean(tidx == 0):
+                            ub[ui2 - r0] = rsv[ui2 - r0] - st[ui2]
+                    else:
+                        tot2 = gain_row(s, st, ui2, tidx, sm, half, m, blk)
+                        if cutlass.Boolean(tidx == 0):
+                            ub[ui2 - r0] = tot2
             cute.arch.sync_threads()
 
     @cute.jit
@@ -547,6 +592,7 @@ def _build_stoch(m: int, w: int, blk: int, mode: int, thr: float, budget: int, s
     @cute.kernel
     def _kernel(
         s: cute.Tensor,
+        rs: cute.Tensor,
         pool: cute.Tensor,
         samples: cute.Tensor,
         rec_g: cute.Tensor,
@@ -596,7 +642,12 @@ def _build_stoch(m: int, w: int, blk: int, mode: int, thr: float, budget: int, s
             while j < size:
                 pos = samples[it * ssize + j]
                 tok = pool[base + pos]
-                g = cute.arch.warp_reduction_sum(scan_row(s, st, tok, lane, 32, m))
+                g = big
+                if mode == 1:
+                    g = rs[tok] - st[tok]
+                if mode != 1:
+                    acc = scan_row(s, st, tok, lane, 32, m)
+                    g = cute.arch.warp_reduction_sum(acc)
                 better = cutlass.Boolean(g > bg) | (
                     cutlass.Boolean(g == bg) & cutlass.Boolean(j < bj)
                 )
@@ -628,20 +679,21 @@ def _build_stoch(m: int, w: int, blk: int, mode: int, thr: float, budget: int, s
             phase = _grid_sync(bar, phase, T, leader)
 
             bv, bi = _rec_best(rec_g, rec_j, p * T, T, rg, rj, tidx, blk, half, big, imax)
-            tok = pool[base + samples[it * ssize + bi]]
+            pos = samples[it * ssize + bi]
+            tok = pool[base + pos]
             if cutlass.Boolean(tidx == 0):
                 if cutlass.Boolean(bidx == 0):
                     sout[it] = tok
                     gout[it] = bv
-                pool[base + bi] = pool[base + n - it - 1]
+                pool[base + pos] = pool[base + n - it - 1]
             step_state(st, s, tok, tidx, m, blk)
             cute.arch.sync_threads()
             p = p ^ cutlass.Int32(1)
             it = it + cutlass.Int32(1)
 
     @cute.jit
-    def _go(s1, pool, samples, rec_g, rec_j, sout, gout, bar, n, k, t):
-        _kernel(s1, pool, samples, rec_g, rec_j, sout, gout, bar, n, k, t).launch(
+    def _go(s1, rs, pool, samples, rec_g, rec_j, sout, gout, bar, n, k, t):
+        _kernel(s1, rs, pool, samples, rec_g, rec_j, sout, gout, bar, n, k, t).launch(
             grid=[t, 1, 1], block=[blk, 1, 1], cooperative=True
         )
 
@@ -682,6 +734,7 @@ def _stoch_workspace(n, m, k, dev, t, ssize, mode, thr):
     if bufs is None:
         rec = max(t, BLOCK)
         bufs = (
+            torch.zeros(n, device=dev, dtype=torch.float32),
             torch.zeros(t * n, device=dev, dtype=torch.int32),
             torch.empty(k * ssize, device=dev, dtype=torch.int32),
             torch.empty(2 * rec, device=dev, dtype=torch.float32),
@@ -691,7 +744,7 @@ def _stoch_workspace(n, m, k, dev, t, ssize, mode, thr):
             torch.zeros(64, device=dev, dtype=torch.uint32),
         )
         _SBUFS[key] = bufs
-    bufs[6].zero_()
+    bufs[7].zero_()
     return key, bufs
 
 
@@ -767,7 +820,14 @@ def maximize_stochastic(function, budget: int, **kwargs):
     ssize = max(1, min(int((n / budget) * -log(epsilon)), n))
     key, bufs = _stoch_workspace(n, m, budget, dev, t, ssize, mode, thr)
     samples = _stoch_samples(n, budget, dev, ssize, epsilon, seed)
-    bufs[1].copy_(samples.reshape(-1))
+    if mode == 1:
+        key_rs = (s.data_ptr(), s.shape)
+        rs_host = _RS.get(key_rs)
+        if rs_host is None:
+            rs_host = s.sum(1).contiguous()
+            _RS[key_rs] = rs_host
+        bufs[0].copy_(rs_host)
+    bufs[2].copy_(samples.reshape(-1))
     s1 = s.reshape(-1)
     fn = _SFNS.get(key)
     args = (s1, *bufs, n, budget, t)
@@ -775,7 +835,7 @@ def maximize_stochastic(function, budget: int, **kwargs):
         fn = cute.compile(_build_stoch(m, w, BLOCK, mode, thr, budget, ssize), *args)
         _SFNS[key] = fn
     fn(*args)
-    return bufs[4].long(), bufs[5].to(s.dtype)
+    return bufs[5].long(), bufs[6].to(s.dtype)
 
 
 def _spec(function):
@@ -809,11 +869,15 @@ def supports(function, optimizer_type: str) -> bool:
     if optimizer_type != "LazyGreedyTriton":
         return False
     spec = _spec(function)
-    if spec is None or spec[0] not in (0, 3):
+    if spec is None or spec[0] not in (0, 1, 3):
         return False
     if not available():
         return False
     if torch.cuda.get_device_capability() != (8, 6):
         return False
     s = function.data
-    return not (s.dtype != torch.float32 or not s.is_contiguous())
+    if s.dtype != torch.float32 or not s.is_contiguous():
+        return False
+    if spec[0] == 1:
+        return s.shape[0] == s.shape[1]
+    return True
