@@ -784,11 +784,10 @@ def _stoch_workspace(n, m, k, dev, t, ssize, mode, thr):
             torch.empty(2 * rec, device=dev, dtype=torch.int32),
             torch.zeros(k, device=dev, dtype=torch.int32),
             torch.zeros(k, device=dev, dtype=torch.float32),
-            torch.zeros(4, device=dev, dtype=torch.int32),
             torch.zeros(64, device=dev, dtype=torch.uint32),
         )
         _SBUFS[key] = bufs
-    bufs[8].zero_()
+    bufs[7].zero_()
     return key, bufs
 
 
@@ -924,6 +923,8 @@ def supports(function, optimizer_type: str) -> bool:
         return False
     s = function.data
     if s.dtype != torch.float32 or not s.is_contiguous():
+        return False
+    if 4 * s.shape[1] > 46000:
         return False
     if spec[0] == 1:
         return s.shape[0] == s.shape[1]

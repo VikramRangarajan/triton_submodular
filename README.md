@@ -188,6 +188,37 @@ a rejected round tightened the best candidate but never the row holding the runn
 once every tile had admitted a row the same rejection repeated forever. Graph cut now evaluates all of
 a tile's live rows each round, which costs `O(n)` scalar reads per token and is exact by construction.
 
+### Speed of light
+
+`benchmarks/sol.py` reports achieved bandwidth against the 597 GB/s measured peak, using an HBM model of
+`2*n*m*4` (two init sweeps) + `rounds*T*m*4` (one candidate row per CTA per round) + `k*m*4` (each admitted
+row) for the deterministic path, and `k*ssize*m*4 + k*n*4` for stochastic.
+
+| path | n | k | ms | rounds or rows per token | achieved | % of peak | vs reference |
+|---|---|---|---|---|---|---|---|
+| deterministic | 8192 | 128 | 21.3 | 11.2 rounds | 211 GB/s | **35.3%** | 0.40x |
+| deterministic | 8192 | 512 | 29.9 | 3.98 rounds | 206 GB/s | **34.5%** | 0.41x |
+| stochastic | 8192 | 128 | 2.19 | 147 rows | 283 GB/s | **47.5%** | 0.10x lazy |
+| stochastic | 8192 | 512 | 8.26 | 36 rows | 75 GB/s | **12.6%** | 0.28x lazy |
+
+Stochastic reaches the highest fraction of peak because at k=128 it streams 147 sampled rows per token;
+at k=512 it samples only 36 rows, so the per-token state update dominates and it drops to 12.6%. The
+deterministic path sits near 35% because a round moves only `T*m*4` bytes against a ~9 us sync and
+reduction cost, and it needs one round per candidate.
+
+Large shapes stop at `m = 11500` (46 KB of state per CTA, the static shared-memory limit); `supports()`
+declines beyond that and falls back to Triton. Two things were measured there:
+
+- **State in global memory** removes the limit and works at n=16384 and 32768, but the per-CTA copies
+  (T*m*4 = 5.4 MB at n=16384) no longer fit in the 6 MB L2 alongside the row traffic. At n=16384/k=512 it
+  took 195 ms against the reference's 122 ms, 1.6x slower, and cost ~30% even at n=8192. Reverted.
+- The reference keeps its coverage vector in **opt-in dynamic shared memory** (64 KB at m=16384), which
+  is what lets it run there. CuteDSL exposes this as `cute.arch.dynamic_smem_size` and
+  `cute.arch.get_dyn_smem`; wiring the state through it is the next step for large m.
+
+The reference cannot run n=32768 at all: its cooperative launch needs 138 KB of shared memory per block
+and cannot co-schedule.
+
 ### Multi-kernel feasibility
 
 `benchmarks/synccost.py` measures the two primitives a split-kernel design would need to trade:
