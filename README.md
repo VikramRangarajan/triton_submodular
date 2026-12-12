@@ -86,9 +86,12 @@ PyTorch loop used by the token-pruning papers.
 ### CuteDSL fast path
 
 `src/triton_submodular/backends/cutedsl.py` holds an experimental CuteDSL facility-location kernel
-(cooperative launch + grid-wide barrier, one tile per SM). It is exact on synthetic matrices but is
-currently slower than the Triton path and does not yet agree with the reference on real similarity
-matrices, so it is **opt-in**:
+(cooperative launch + grid-wide barrier, one tile per SM, exact parallel greedy). It reproduces the
+reference naive-greedy sequence bit-for-bit on synthetic and real matrices (k = 32 / 128 / 512), but two
+problems keep it off the default path: a full-benchmark run has produced a mismatched objective, so
+there is likely a launch/repeat-invocation interaction still to chase, and its measured time is
+dominated by ~330 ms of per-call overhead, making it ~150x slower than the reference CUDA kernel.
+It is therefore **opt-in**:
 
 ```bash
 SUBMODULAR_CUTEDSL=1 python benchmarks/bench.py --datasets vlm1152
