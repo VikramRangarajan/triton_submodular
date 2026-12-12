@@ -76,7 +76,7 @@ def main():
         k = 96 if name != "MC" else 64
         ref = greedy(s, gain, update, state, k)
         row = []
-        for backend in ("triton", "cutedsl"):
+        for backend in ("triton", "cutedsl", "auto"):
             f = make()
             idx, _ = f.maximize(k, "NaiveGreedyTriton", backend=backend)
             got = idx.tolist()
