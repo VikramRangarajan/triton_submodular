@@ -64,7 +64,6 @@ submodlib_kwargs = [
     ),
 ]
 submodlib_optimizer = [
-    ("NaiveGreedy", {}, "NaiveGreedyTriton", {}),
     ("LazyGreedy", {}, "LazyGreedyTriton", {}),
 ]
 submodlib_inputs = []
@@ -118,7 +117,7 @@ def test_deterministic_greedy_submodlib(
 
 
 apricot_optimizers = [
-    ("naive", {}, "NaiveGreedyTriton", {}),
+    ("naive", {}, "LazyGreedyTriton", {}),
     ("lazy", {}, "LazyGreedyTriton", {}),
 ]
 apricot_functions = [

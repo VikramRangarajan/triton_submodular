@@ -36,7 +36,7 @@ class BaseFunction:
         if backend == "cutedsl":
             from ..backends import cutedsl
 
-            return cutedsl.maximize(self, budget)
+            return cutedsl.maximize(self, budget, optimizer_type, **kwargs)
         optimizer = create_optimizer(optimizer_type, self, **kwargs)
         return optimizer.maximize(budget)
 

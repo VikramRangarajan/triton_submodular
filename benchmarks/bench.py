@@ -16,8 +16,7 @@ GRID = {"icl3k": [128, 512], "icl10k": [128, 512], "vlm1152": [128, 512], "vlm23
 def runners(backend):
     fns = {}
     if backend in ("auto", "triton"):
-        fns["triton_naive"] = lambda f, k: f.maximize(k, "NaiveGreedyTriton", backend="triton")
-        fns["triton_lazy"] = lambda f, k: f.maximize(k, "LazyGreedyTriton", backend="triton")
+        fns["triton"] = lambda f, k: f.maximize(k, "LazyGreedyTriton", backend="triton")
     if backend in ("auto", "cutedsl"):
         from triton_submodular.backends import cutedsl
 

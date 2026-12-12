@@ -78,7 +78,7 @@ def main():
         row = []
         for backend in ("triton", "cutedsl", "auto"):
             f = make()
-            idx, _ = f.maximize(k, "NaiveGreedyTriton", backend=backend)
+            idx, _ = f.maximize(k, "LazyGreedyTriton", backend=backend)
             got = idx.tolist()
             d = next((i for i, (a, b) in enumerate(zip(got, ref, strict=False)) if a != b), -1)
             row.append(f"{backend}_diff={d}")

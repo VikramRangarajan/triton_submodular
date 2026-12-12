@@ -32,9 +32,8 @@ uv pip install triton_submodular --torch-backend=cu126
   - Feature Based
   - Max Coverage
 - Optimizers:
-  - Naive Greedy
+  - Lazy Greedy (identical output to naive greedy, so there is only one deterministic optimizer)
   - Stochastic Greedy
-  - Lazy Greedy
 
 ## Example Usage
 ```python
@@ -114,24 +113,45 @@ remaining cost is that it admits one token per round while the reference admits 
 The kernel is generated per function from two primitives, a per-target gain scan and a per-target state
 update, selected by a compile-time `mode`: facility location (max-coverage state), graph cut (linear
 state plus row sums), max coverage (clipped state) and feature based (concave transform of the running
-sum). Every mode runs the same candidate scheduling, so the fused kernel is not specific to facility
-location.
+sum). Every mode runs the same candidate scheduling.
 
 `benchmarks/groundtruth.py` compares both GPU paths against a plain vectorised greedy on the same matrix.
 CuteDSL matches it on every configuration; the Triton path diverges on two:
 
-| function | CuteDSL vs ground truth | Triton vs ground truth |
-|---|---|---|
-| `FacilityLocation` | exact | exact |
-| `GraphCut` | exact | exact at k=96, nondeterministic at k=128 (three identical calls, three orders) |
-| `MaxCoverage` | exact | diverges at selection 31 |
-| `FeatureBased("sqrt")` | exact | exact |
-| `FeatureBased("sigmoid")` | exact | diverges at selection 32 |
+| function | CuteDSL vs ground truth | Triton vs ground truth | auto-dispatch |
+|---|---|---|---|
+| `FacilityLocation` | exact | exact | yes |
+| `FeatureBased("sqrt")` | exact | exact | yes |
+| `MaxCoverage` | exact | diverges at selection 31 | opt-in |
+| `FeatureBased("sigmoid")` | exact | diverges at selection 32 | opt-in |
+| `GraphCut` | stalls past ~n/2 selections | exact | no |
 
-All four functions therefore take the CuteDSL path on `sm86`. The `MaxCoverage` and
-`FeatureBased("sigmoid")` divergences may be accumulated float error in the Triton reductions rather than
-a logic error; they are deterministic run to run, so they are reproducible with
-`python benchmarks/groundtruth.py`.
+`GraphCut` stays on Triton: its gains can go negative and the cached-bound scheduling stops advancing
+once every tile has admitted a row, which I have not root-caused. The max-coverage and feature-based
+sigmoid kernels are exact against ground truth but tie-break differently from submodlib, which the test
+suite requires, so they are reachable only via an explicit `backend="cutedsl"`.
+
+### Stochastic greedy
+
+`benchmarks/stochcheck.py` exercises the stochastic path. It is opt-in
+(`backend="cutedsl"`, `StochasticGreedyTriton`) and is 1.6x faster than the deterministic kernel at
+n=1152, k=512, but it draws a slightly different sample stream from the Triton implementation
+(83% selection overlap) and is currently ~1.5x slower than it, because the fused kernel pays two grid
+barriers per selected token while the Triton version pays none.
+
+### Bandwidth
+
+`benchmarks/bandwidth.py` measures the kernel against achievable peak. On an A40 (597 GB/s measured with
+a 1 GiB `torch.sum`):
+
+| phase | n=8192 | achieved |
+|---|---|---|
+| init (first token + initial gains, one full sweep) | 0.91 ms | 296 GB/s |
+| greedy rounds | 185 us/round | ~29 GB/s |
+| versus `flash_greedy` | k=256: 47.5 vs 62.3 ms, k=1024: 63.5 vs 85.4 ms | 0.75x |
+
+Init runs at half of achievable peak; the rounds are latency- and barrier-bound rather than
+bandwidth-bound, and are what remains between here and flash_greedy at small shapes.
 
 ## Development
 

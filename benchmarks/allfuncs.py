@@ -12,9 +12,9 @@ from triton_submodular.functions import FacilityLocation, FeatureBased, GraphCut
 
 def check(name, make, k):
     a = make()
-    idx_a, g_a = a.maximize(k, "NaiveGreedyTriton", backend="triton")
+    idx_a, g_a = a.maximize(k, "LazyGreedyTriton", backend="triton")
     b = make()
-    idx_b, g_b = b.maximize(k, "NaiveGreedyTriton", backend="cutedsl")
+    idx_b, g_b = b.maximize(k, "LazyGreedyTriton", backend="cutedsl")
     same = idx_a.tolist() == idx_b.tolist()
     dg = float((g_a - g_b).abs().max())
     print(f"{name:16} k={k:4d} match={same} max_gain_diff={dg:.3e}", flush=True)
