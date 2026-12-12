@@ -85,25 +85,29 @@ PyTorch loop used by the token-pruning papers.
 
 ### CuteDSL fast path
 
-`src/triton_submodular/backends/cutedsl.py` is a CuteDSL implementation of facility location with a
-cooperative launch: one row tile per SM, a grid-wide barrier built from atomics, a per-SM replica of
-the coverage vector, and 128-bit vectorised row scans. It is selected automatically for
-`FacilityLocation` + `NaiveGreedyTriton` with float32 input on `sm86` (A40 / A30) and falls back to
-Triton everywhere else. Set `SUBMODULAR_NO_CUTEDSL=1` to force the Triton path.
+`src/triton_submodular/backends/cutedsl.py` implements facility location in CuteDSL with a cooperative
+launch: one row tile per SM, a grid-wide barrier built from atomics, a per-SM coverage replica, cached
+per-row gains, and the reference scheduling of one candidate per SM per round. Each round every tile
+re-evaluates its cached-argmax candidate against the exact coverage vector, admits the global best when
+its exact gain beats the largest cached bound of every other row, and tightens every candidate's bound
+via writeback. It is selected automatically for `FacilityLocation` + `NaiveGreedyTriton` with float32
+input on `sm86` (A40 / A30) and falls back to Triton everywhere else. Set `SUBMODULAR_NO_CUTEDSL=1` to
+force the Triton path.
 
-Measured on an A40 with `triton.testing.do_bench`, real matrices, milliseconds:
+Measured on a quiet A40 with `triton.testing.do_bench`, real matrices, milliseconds:
 
-| dataset | k | CuteDSL | flash_greedy | torch_naive | triton_lazy | triton_naive |
-|---|---|---|---|---|---|---|
-| vlm1152 | 128 | **2.25** | 2.26 | 14.0 | 38.9 | 37.2 |
-| vlm1152 | 512 | **8.98** | 4.72 | 56.0 | 64.2 | 120.2 |
-| icl3k | 128 | **10.32** | 4.85 | 51.3 | 403.9 | 492.4 |
-| icl3k | 512 | **41.20** | 9.60 | 205.7 | 549.4 | 1742.7 |
+| dataset | n | k | CuteDSL | flash_greedy | torch_naive | triton_lazy | triton_naive |
+|---|---|---|---|---|---|---|---|
+| vlm1152 | 1152 | 128 | 2.48 | **2.26** | 14.3 | 38.9 | 37.2 |
+| vlm1152 | 1152 | 512 | 6.67 | **4.72** | 57.7 | 64.2 | 120.2 |
+| vlm2304 | 2304 | 128 | **3.99** | 4.13 | 33.6 | 165.6 | 173.5 |
+| vlm2304 | 2304 | 512 | 8.69 | **7.87** | 135.0 | 240.7 | 538.3 |
+| icl3k | 3000 | 128 | **4.51** | 4.85 | 51.3 | 403.9 | 492.1 |
+| icl3k | 3000 | 512 | 9.80 | **9.60** | 205.8 | 549.4 | 1743.3 |
 
-It ties the reference cooperative CUDA kernel on the 1.3k matrix at k=128 and is 7-13x faster than
-the Triton path, but stays 1.9x (vlm1152, k=512) to 4.3x (icl3k, k=512) behind `flash_greedy`. The
-remaining gap is algorithmic: this kernel re-reads every tile each iteration, while the reference
-re-evaluates one candidate row per SM per iteration.
+All rows return the identical objective. CuteDSL is at parity with the reference cooperative CUDA kernel
+(geometric mean 1.08x, faster on two of six configurations) and 9-90x faster than the Triton path. The
+remaining cost is that it admits one token per round while the reference admits several per barrier.
 
 ## Development
 
