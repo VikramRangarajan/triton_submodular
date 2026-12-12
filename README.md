@@ -339,20 +339,25 @@ primitives a split-kernel design would trade against:
 ```
 grid barrier (84 blocks, back to back):  54.05 us each
 kernel launch:  eager 11.04 us (triton)   cudagraph 1.21 us
-CuteDSL compiled launch:                 32.12 us per call (CPU-bound)
+CuteDSL compiled launch, 2 tensor args:  32.12 us per call (CPU-bound)
+CuteDSL compiled launch, our arity
+  (6 tensors + 3 ints):                 113.23 us per call
 CuteDSL kernel inside torch.cuda.graph:  capture rejected / empty graph
 ```
 
-The last two numbers rule the design out for this DSL. A split design needs at least two launches per
-token; at 32 us of CPU time per launch that is 64 us per token against the fused kernel's 14.7 us, and
-the per-launch cost cannot be amortised because CuteDSL launches do not go through the capturing stream -
-`torch.cuda.graph` produces an empty graph (with a warning) rather than an error, so a capture-based
-approach silently records nothing.
+Those last three numbers rule the design out for this DSL, by an order of magnitude. A split design needs
+at least two launches per token; at 113 us per launch that projects to 29 ms at k=128 and 116 ms at k=512,
+against 2.02 ms and 7.56 ms for the fused kernel - 14-15x worse. And the per-launch cost cannot be
+amortised, because CuteDSL launches do not go through the capturing stream: `torch.cuda.graph` yields an
+empty graph (with a warning) rather than an error, so a capture-based approach silently records nothing.
 
 So for stochastic the fused kernel is the right structure on this runtime: its ~5.9 us grid barrier is
 already cheaper than one 32 us kernel launch, and the barrier floor is what bounds the token cost. The
 apparent 1.21 us cudagraph launch in the table is a triton measurement, not a CuteDSL one, and does not
 apply.
+
+The cost scales with argument count (32 us at two tensor args, 113 us at our nine), so it is Python/MLIR
+marshalling rather than the driver launch, which is why it cannot be hidden by queueing several launches.
 
 For the deterministic path the same conclusion holds a fortiori: a round moves 5.4 MB at n=8192, so the
 ~9 us barrier is a small fraction, and kernel boundaries would additionally cost a round trip through
