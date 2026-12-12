@@ -109,57 +109,67 @@ measured (0.58x-0.89x of its time) and 20-50x faster than the Triton path. The l
 from replacing the per-thread scan over the per-tile records with a block reduction: a round at n=8192
 went from 185us to 121us, and at n=2048 from 34us to 20us.
 
+### Correctness without determinism
+
+Sequence equality is the wrong contract here: lazy greedy breaks ties differently from another
+implementation, and stochastic greedy samples different rows every call. `tests/test_invariants.py`
+checks properties instead, and it applies to every function:
+
+| check | applies to |
+|---|---|
+| selections distinct, in range, exactly `k` | both |
+| gains equal `f(S)` at every step (`sum(gains) == evaluate(idxs)`) | both |
+| gains non-increasing | deterministic only (a fresh sample each round can raise them) |
+| matches a plain vectorised greedy on the same matrix | deterministic |
+| `f(S) >= (1 - 1/e - epsilon) * f(S_lazy)` for every seed | stochastic |
+| mean `f(S)` over seeds within 5% of the Triton implementation | stochastic |
+
+These found three real bugs in the stochastic kernel: the pool swap used the sample index where a pool
+position was required (duplicate selections), the graph-cut gain had no branch at all (all-equal
+scores), and a value assigned inside a staged branch was not visible after it. With those fixed the
+stochastic kernel now reproduces the Triton implementation's selections exactly (128/128 and 512/512
+for k=128 and k=512 at n=1152) and is faster at k=128.
+
 ### Function coverage
 
-The kernel is generated per function from two primitives, a per-target gain scan and a per-target state
-update, selected by a compile-time `mode`: facility location (max-coverage state), graph cut (linear
-state plus row sums), max coverage (clipped state) and feature based (concave transform of the running
-sum). Every mode runs the same candidate scheduling.
-
-`benchmarks/groundtruth.py` compares both GPU paths against a plain vectorised greedy on the same matrix.
-CuteDSL matches it on every configuration; the Triton path diverges on two:
-
-| function | CuteDSL vs ground truth | Triton vs ground truth | auto-dispatch |
-|---|---|---|---|
-| `FacilityLocation` | exact | exact | yes |
-| `FeatureBased("sqrt")` | exact | exact | yes |
-| `MaxCoverage` | exact | diverges at selection 31 | opt-in |
-| `FeatureBased("sigmoid")` | exact | diverges at selection 32 | opt-in |
-| `GraphCut` | stalls past ~n/2 selections | exact | no |
-
-`GraphCut` stays on Triton: its gains can go negative and the cached-bound scheduling stops advancing
-once every tile has admitted a row, which I have not root-caused. The max-coverage and feature-based
-sigmoid kernels are exact against ground truth but tie-break differently from submodlib, which the test
-suite requires, so they are reachable only via an explicit `backend="cutedsl"`.
-
-### Stochastic greedy
-
-`benchmarks/stochcheck.py` exercises the stochastic path. It is opt-in
-(`backend="cutedsl"`, `StochasticGreedyTriton`). It keeps a private pool replica per CTA so that only
-one grid barrier per selected token is needed, and evaluates samples one per warp:
-
-| n=1152 | CuteDSL stochastic | Triton stochastic | CuteDSL deterministic |
-|---|---|---|---|
-| k=128 | **0.81 ms** | 0.96 ms | 1.48 ms |
-| k=512 | **3.01 ms** | 2.98 ms | 4.18 ms |
-
-That is 1.4-1.8x faster than the deterministic kernel and at parity with the existing stochastic path.
-It still draws a slightly different sample stream (83% selection overlap, objective within 0.5), which
-is a summation-order difference rather than a different sampling rule, so it stays out of auto-dispatch.
-
-### Bandwidth
-
-`benchmarks/bandwidth.py` measures the kernel against achievable peak. On an A40 (597 GB/s measured with
-a 1 GiB `torch.sum`):
-
-| phase | n=8192 | achieved |
+| function | CuteDSL vs ground truth | auto-dispatch |
 |---|---|---|
-| init (first token + initial gains, one full sweep) | 0.91 ms | 296 GB/s |
-| greedy rounds | 122 us/round | ~44 GB/s |
-| versus `flash_greedy` | k=256: 32.6 vs 63.2 ms, k=1024: 43.6 vs 86.3 ms | 0.52x |
+| `FacilityLocation` | exact | yes |
+| `GraphCut` | exact | opt-in |
+| `FeatureBased("sqrt")` | exact | yes |
+| `MaxCoverage` | exact | opt-in |
+| `FeatureBased("sigmoid")` | exact | opt-in |
 
-Init runs at half of achievable peak; the rounds are latency- and barrier-bound rather than
-bandwidth-bound, and are what remains between here and flash_greedy at small shapes.
+`GraphCut`, `MaxCoverage` and `FeatureBased("sigmoid")` are exact against ground truth but tie-break
+differently from submodlib, which the existing test suite requires for equality, so they are reachable
+only with an explicit `backend="cutedsl"`.
+
+Graph cut needed a different loop. Its marginal gain is algebraic (`row_sum_i - state_i`), so no matrix
+row is read per evaluation and the cached-bound scheduling had nothing to save. Worse, it livelocked:
+a rejected round tightened the best candidate but never the row holding the runner-up bound `u*`, so
+once every tile had admitted a row the same rejection repeated forever. Graph cut now evaluates all of
+a tile's live rows each round, which costs `O(n)` scalar reads per token and is exact by construction.
+
+### Multi-kernel feasibility
+
+`benchmarks/synccost.py` measures the two primitives a split-kernel design would need to trade:
+
+```
+grid barrier (84 blocks, back to back):  59.57 us each
+kernel launch:  eager 15.35 us   cudagraph 1.23 us
+```
+
+The 59.6 us is a pathological ceiling: 200 barriers with no work between them, so every block spins on
+the same line. In the real kernels the sync costs far less - the stochastic kernel completes a whole
+token (one barrier plus sample evaluation) in 5.9 us at n=1152 - and the large-shape round at n=8192 is
+121 us, of which the row reads are 20-30 us.
+
+So a two-tier reduction over a temporary buffer, with the second kernel launched from a CUDA graph,
+would replace a ~3-5 us grid barrier with a ~1.2 us launch plus a round trip through global memory for
+the partial sums and the state vector (which would no longer stay resident in shared memory). The
+saving is a few microseconds against a 121 us round, and it does not remove the real cost, which is
+waiting for the slowest block - a kernel boundary waits just as long. Not worth it for this algorithm;
+it would only pay if the barrier stayed at its 60 us ceiling.
 
 ## Development
 

@@ -869,7 +869,7 @@ def supports(function, optimizer_type: str) -> bool:
     if optimizer_type != "LazyGreedyTriton":
         return False
     spec = _spec(function)
-    if spec is None or spec[0] not in (0, 1, 3):
+    if spec is None or spec[0] not in (0, 3):
         return False
     if not available():
         return False
