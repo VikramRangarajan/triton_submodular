@@ -257,14 +257,28 @@ So total HBM is `k*ssize*m*4`, and `ssize = (n/k)*ln(1/eps)`, which makes `k*ssi
 **independent of k**. Measured at n=8192 with eps=0.1: k=128 moves 128*147 rows = 617 MB in 2.02 ms
 (305 GB/s), k=512 moves 512*36 rows = 604 MB in 7.55 ms (82 GB/s). Same bytes, 3.7x the time.
 
-Fitting those two points gives `time = 0.18 ms + 14.4 us * k`. The traffic term is only ~2 us of that
-14.4 us, so **stochastic is ~86% per-token synchronization and latency, not bandwidth**. Its "speed of
-light" is therefore `k * (sync + row latency) + bytes/peak`, not `bytes/peak`:
+Sweeping `n` at fixed k=512 (so `ssize` scales with `n`) separates the two terms:
+
+| n | rows/token | bytes/token | us/token | marginal bandwidth |
+|---|---|---|---|---|
+| 1024 | 4 | 20.5 kB | 5.00 | - |
+| 2048 | 9 | 81.9 kB | 6.71 | 36 GB/s |
+| 4096 | 18 | 311 kB | 9.24 | 91 GB/s |
+| 8192 | 36 | 1212 kB | 14.71 | 165 GB/s |
+
+So `time/token ~ 5.9 us + bytes/150 GB/s`: a fixed ~5.9 us of barrier and dependent latency, plus traffic
+that streams at only ~150 GB/s, a quarter of peak. The reason is that **each sampled row is streamed by a
+single warp** - 32 lanes x 8 floats is 1 kB per iteration with two loads in flight, which is roughly
+3 GB/s per warp, so 36 concurrent warps reach ~120 GB/s. Against the pure IO floor:
 
 | n | k | bytes | IO floor at peak | measured | fraction of IO floor |
 |---|---|---|---|---|---|
 | 8192 | 128 | 617 MB | 1.03 ms | 2.02 ms | 51% |
 | 8192 | 512 | 604 MB | 1.01 ms | 7.55 ms | 13% |
+
+Closing that needs either more warps per sampled row (2 or 4, which would raise the per-row streaming
+rate; 8 was measured and lost) or a cheaper barrier. With 500 GB/s streaming the k=512 case would go to
+roughly 4.2 ms, so ~1.8x is the most available from this direction.
 
 Attempts to close it, all measured and all slower than the current warp-per-row 8-float scan:
 
