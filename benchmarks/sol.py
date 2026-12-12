@@ -33,9 +33,7 @@ def main():
             ms = float(do_bench(partial(cutedsl.maximize, f, k), warmup=5, rep=20))
             rounds = cutedsl.STATS["rounds"]
             evals = cutedsl.STATS["n_cand"] + cutedsl.STATS["n_ref"] + cutedsl.STATS["n_ru"]
-            t = min(torch.cuda.get_device_properties(0).multi_processor_count, n)
-            w = (n + t - 1) // t
-            t_cta = (n + w - 1) // w
+            t_cta = cutedsl._ctas(n, torch.device("cuda"), n)
             hbm = 2 * n * n * 4 + evals * n * 4 + k * n * 4
             ref = float(do_bench(partial(base.flash_greedy, s, k), warmup=5, rep=20))
             print(

@@ -190,42 +190,69 @@ a tile's live rows each round, which costs `O(n)` scalar reads per token and is 
 
 ### Speed of light
 
-`benchmarks/sol.py` reports achieved bandwidth against the 597 GB/s measured peak. The kernel counts its
-own traffic per CTA (candidate evaluations, refreshes on admission, runner-up evaluations on rejection),
-so the byte total is measured rather than modelled:
+### Byte accounting and speed of light
 
-| path | n | k | ms | rounds or rows per token | evals/round | achieved | % of peak | vs reference |
-|---|---|---|---|---|---|---|---|---|
-| deterministic | 8192 | 128 | 20.8 | 11.4 rounds | 2.00 | 413 GB/s | **69.1%** | 0.39x |
-| deterministic | 8192 | 512 | 29.0 | 4.04 rounds | 2.00 | 411 GB/s | **68.8%** | 0.39x |
-| stochastic | 8192 | 128 | 2.19 | 147 rows | - | 283 GB/s | **47.5%** | 0.11x of lazy |
-| stochastic | 8192 | 512 | 8.26 | 36 rows | - | 75 GB/s | **12.6%** | 0.28x of lazy |
+Both kernels are reductions and elementwise updates, so the traffic is countable. `benchmarks/sol.py`
+reads counters the kernel keeps per CTA (`n_cand`, `n_ref`, `n_ru` in `cutedsl.STATS`), so these are
+measured bytes, not modelled ones.
 
-An earlier revision of this section reported ~36% for the deterministic path. That was a lower bound that
-assumed one row read per round; the counters show exactly two (the candidate plus either a refresh after
-an admission or the runner-up after a rejection), which doubles the traffic and puts the real figure at
-69%.
+**Deterministic (lazy).** Per problem, with `n` rows, `m` targets, `T` tiles, `R` rounds and `k` tokens:
 
-What remains is sync, not bandwidth: a round moves 5.4 MB at n=8192 in ~14 us, and the gap to peak is the
-grid barrier plus the reductions. Rows read per token is already competitive - 22.8 for k=128 against the
-reference's 23 rounds per token - so the levers are a cheaper barrier, not less traffic.
+| term | bytes | note |
+|---|---|---|
+| init | `2*n*m*4` | row sums, then exact gains; the state is read from shared memory, so the matrix is read twice and nothing is written |
+| rounds | `2*T*m*4*R` | each CTA evaluates exactly two rows per round - its candidate, plus either a refresh after an admission or the runner-up after a rejection - and tiles are disjoint, so every row is a distinct HBM read |
+| admitted rows | `k*m*4` | the row is broadcast to every CTA for the state update; the first read is HBM and the rest are L2 hits |
+| writes | `k*4` | only the output indices |
 
-Stochastic reaches the highest fraction of peak for small k because it streams many sampled rows per
-token; at k=512 it samples only 36 rows, so the per-token state update dominates and it drops to 12.6%.
+The state (`y` or the running sum) never leaves shared memory, so it contributes no HBM traffic. That is
+the whole point of the shared-memory replica: at `m = 8192` putting it in global memory adds `m*4` bytes
+per row evaluation, which doubled round traffic and cost 30% (measured, then reverted).
+
+**Stochastic.** Per token it reads `ssize` distinct rows and broadcasts one admitted row:
+
+| term | bytes |
+|---|---|
+| samples | `ssize*m*4` per token |
+| admitted row | `m*4` per token (rest L2) |
+
+At n=8192/k=128 that is 147 rows = 4.7 MB per token across 128 tokens = 604 MB, which at 2.02 ms is
+307 GB/s.
+
+Measured, with `T` chosen adaptively (SM count below n=6144, twice that above, capped by the shared
+memory budget):
+
+| path | n | k | ms | work per token | achieved | % of peak | vs reference |
+|---|---|---|---|---|---|---|---|
+| deterministic | 8192 | 128 | 19.1 | 6.3 rounds | 493 GB/s | **82.6%** | 0.36x |
+| deterministic | 8192 | 512 | 30.0 | 2.5 rounds | 491 GB/s | **82.3%** | 0.41x |
+| stochastic | 8192 | 128 | 2.02 | 147 rows | 307 GB/s | **51.5%** | 0.11x of lazy |
+| stochastic | 8192 | 512 | 7.55 | 36 rows | 82 GB/s | **13.8%** | 0.25x of lazy |
+
+Tuning that got here, all measured on n=8192:
+
+| T | k=128 | % peak | k=512 | % peak |
+|---|---|---|---|---|
+| 84 (SM count) | 20.65 ms | 69.1% | 29.15 ms | 67.9% |
+| 126 | 19.44 ms | 76.6% | 28.93 ms | 75.8% |
+| 168 (2x SMs) | **18.86 ms** | **82.5%** | 29.27 ms | 83.3% |
+| 252, 336, 504 | cannot co-schedule (cudaErrorCooperativeLaunchTooLarge) | | | |
+
+Per-round cost is nearly flat in `T` (10.1 us at 8 CTAs, 14.3 us at 84, 23.7 us at 168) while rounds
+scale roughly as `1/T`, so more tiles win until the cooperative-launch co-residency limit. On the small
+matrices the optimum is the SM count: at n=1152, T=84 gives 1.13 ms against 1.22 at T=126 and 3.98 at
+T=126 for k=512, and at n=3000 T=84 gives 2.13/5.50 ms against 2.09/6.29 at T=168. Hence the adaptive
+rule.
+
+**Why stochastic does not scale with shape.** It is not bandwidth-bound at all. At n=8192/k=512 a token
+reads 37 rows = 1.2 MB, which is 2 us of traffic at peak, but the token costs 14.7 us. The gap is
+latency: each sampled row is streamed by a single warp, so one row is ~64 dependent 8-float-per-lane
+iterations, and the per-token grid barrier adds several microseconds. Rows read per token shrink as `k`
+grows (`ssize = (n/k)*ln(1/eps)`), so bigger budgets make each token *more* latency-dominated, which is
+why its percentage of peak falls from 51.5% at k=128 to 13.8% at k=512.
 
 Large shapes stop at `m = 11500` (46 KB of state per CTA, the static shared-memory limit); `supports()`
-declines beyond that and falls back to Triton. Paths measured and rejected:
-
-- **State in global memory** removes the limit and runs at n=16384 and 32768, but the per-CTA copies
-  (T*m*4 = 5.4 MB at n=16384) no longer fit in the 6 MB L2 beside the row traffic: 195 ms against the
-  reference's 122 ms at n=16384/k=512, 1.6x slower, and ~30% worse even at n=8192. Reverted.
-- **Opt-in dynamic shared memory** is what the reference uses. `cute.arch.get_dyn_smem` with `smem=` in
-  `LaunchConfig` works in isolation, including alongside static allocations and through `@cute.jit`
-  helpers, and the real kernel runs correctly with it at n=256 and n=1024. It then faults with an illegal
-  address when several cutedsl kernels run in one process, so it is not shipped.
-
-The reference cannot run n=32768 at all: its cooperative launch needs 138 KB per block and cannot
-co-schedule.
+declines beyond that and falls back to Triton.
 
 ### Multi-kernel feasibility
 
