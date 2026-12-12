@@ -89,25 +89,63 @@ launch: one row tile per SM, a grid-wide barrier built from atomics, a per-SM co
 per-row gains, and the reference scheduling of one candidate per SM per round. Each round every tile
 re-evaluates its cached-argmax candidate against the exact coverage vector, admits the global best when
 its exact gain beats the largest cached bound of every other row, and tightens every candidate's bound
-via writeback. It is selected automatically for `FacilityLocation` + `NaiveGreedyTriton` with float32
-input on `sm86` (A40 / A30) and falls back to Triton everywhere else. Set `SUBMODULAR_NO_CUTEDSL=1` to
+via writeback. It is selected automatically for `FacilityLocation` and `FeatureBased("sqrt")`
+with float32 input on `sm86` (A40 / A30) and falls back to Triton everywhere else. Set `SUBMODULAR_NO_CUTEDSL=1` to
 force the Triton path.
 
 Measured on a quiet A40 with `triton.testing.do_bench`, real matrices, milliseconds:
 
 | dataset | n | k | CuteDSL | flash_greedy | torch_naive | triton |
 |---|---|---|---|---|---|---|
-| vlm1152 | 1152 | 128 | **1.48** | 2.25 | 14.5 | 38.9 |
-| vlm1152 | 1152 | 512 | **4.18** | 4.70 | 57.8 | 64.2 |
-| vlm2304 | 2304 | 128 | **2.40** | 4.13 | 33.6 | 165.5 |
-| vlm2304 | 2304 | 512 | **5.50** | 7.85 | 134.8 | 240.6 |
-| icl3k | 3000 | 128 | **2.78** | 4.83 | 51.3 | 403.9 |
-| icl3k | 3000 | 512 | **6.22** | 9.65 | 205.7 | 549.4 |
+| vlm1152 | 1152 | 128 | **1.24** | 2.26 | 14.5 | 38.9 |
+| vlm1152 | 1152 | 512 | **3.88** | 4.73 | 55.7 | 64.2 |
+| vlm2304 | 2304 | 128 | **2.05** | 4.11 | 33.8 | 165.7 |
+| vlm2304 | 2304 | 512 | **5.39** | 7.87 | 135.1 | 240.7 |
+| icl3k | 3000 | 128 | **2.27** | 4.84 | 51.4 | 404.0 |
+| icl3k | 3000 | 512 | **5.87** | 9.66 | 206.5 | 549.5 |
 
-The fused kernel is now faster than the reference cooperative CUDA kernel on every configuration
-measured (0.58x-0.89x of its time) and 20-50x faster than the Triton path. The last large gain came
-from replacing the per-thread scan over the per-tile records with a block reduction: a round at n=8192
-went from 185us to 121us, and at n=2048 from 34us to 20us.
+The fused kernel is faster than the reference cooperative CUDA kernel on every configuration measured
+(0.47x-0.82x of its time) and 20-90x faster than the Triton path. The last two gains came from
+replacing the per-thread scan over the per-tile records with a block reduction (a round at n=8192 went
+from 185us to 121us), and then from widening the row scans from 4 to 8 floats per lane so each thread
+has two loads in flight (a token at n=8192 went from 121us to 94us).
+
+### Where the time goes
+
+`benchmarks/bandwidth.py` measures each phase against achievable peak, and `benchmarks/rounds.py`
+reports how many candidate rounds a token costs. On an A40 (597 GB/s measured with a 1 GiB
+`torch.sum`):
+
+| phase | measurement | achieved |
+|---|---|---|
+| init: first token + initial gains (two full sweeps) | 0.91 ms at n=8192 | **~590 GB/s = 99% of peak** |
+| steady state | 94 us/token at n=8192, k=257 | ~4 rounds/token |
+
+Init is at speed of light; it reads the matrix twice, once for the row sums and once for the exact
+initial gains, so its effective bandwidth is `2*n*m*4 / 0.909 ms`.
+
+Steady state is round-bound, not bandwidth-bound. Against the reference on identical matrices
+(`benchmarks/vsref.py`):
+
+| k | rounds/token | flash_greedy rounds/token | time | ratio |
+|---|---|---|---|---|
+| 128 | 11.5 | 23.0 | 21.8 vs 53.9 ms | 0.40x |
+| 256 | 6.8 | 13.4 | 25.8 vs 63.6 ms | 0.40x |
+| 512 | 4.1 | 7.6 | 30.7 vs 74.4 ms | 0.41x |
+
+The reference needs about twice as many rounds per token and pays about the same per round, so the
+2.4x is round count. A round costs ~9 us: a grid barrier, the block reductions, and one row read per
+CTA. Lazy bounds go stale after every admission, so a token needs several rounds before the true
+argmax is one of the candidates.
+
+Tried and rejected:
+
+- **More CTAs than SMs.** T=2*SMs halves rounds/token (11.5 to 5.8) but doubles the round cost, so it
+  is a wash at k=512 and ~10% better at k=128. T=4*SMs cannot be co-scheduled by the cooperative
+  launch. T stays at the SM count.
+- **Several admissions per round.** Admitting more than one token per barrier (the reference's inner
+  loop, as a single-loop state machine) cut rounds by 10-50% but made `MaxCoverage` and
+  `FeatureBased("sigmoid")` diverge from ground truth, so it was reverted rather than shipped.
 
 ### Correctness without determinism
 
