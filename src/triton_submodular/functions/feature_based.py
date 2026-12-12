@@ -104,6 +104,7 @@ class FeatureBased(BaseFunction):
             "sqrt": torch.sqrt,
             "sigmoid": torch.sigmoid,
         }.get(concave_func, triton_elemwise_to_torch_inplace(triton_concave_func))
+        self.concave = concave_func
         calc_gains = _calculate_gains_triton(triton_concave_func)
         super().__init__(data, calc_gains, _update_gains_triton)
 

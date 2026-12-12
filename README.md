@@ -109,6 +109,26 @@ All rows return the identical objective. CuteDSL is at parity with the reference
 (geometric mean 1.08x, faster on two of six configurations) and 9-90x faster than the Triton path. The
 remaining cost is that it admits one token per round while the reference admits several per barrier.
 
+### Function coverage
+
+The kernel is generated per function from two primitives, a per-target gain scan and a per-target state
+update, selected by a compile-time `mode`: facility location (max-coverage state), graph cut (linear
+state with row sums), max coverage (clipped state) and feature based (concave transform of the running
+sum, `sqrt`). Every mode runs the same candidate scheduling, so the fused kernel is not specific to
+facility location.
+
+The fast path is enabled where it reproduces the Triton path exactly:
+
+| function | status |
+|---|---|
+| `FacilityLocation` | exact, enabled |
+| `FeatureBased("sqrt")` | exact, enabled |
+| `GraphCut` | implemented, falls back: ordering differs, objective within 6e-5 relative at n=3000 |
+| `MaxCoverage` | implemented, falls back: identical objective, different order on ties |
+| `FeatureBased("sigmoid")` | implemented, falls back: objective within 1e-8 relative, different order on ties |
+
+The fallback cases run the Triton path, which is unchanged.
+
 ## Development
 
 Linting, formatting and type checking run through [prek](https://github.com/j178/prek):
