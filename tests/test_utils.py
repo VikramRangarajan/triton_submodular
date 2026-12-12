@@ -1,11 +1,13 @@
-import numpy as np
-import torch
-import pandas as pd
 from time import perf_counter
+
+import numpy as np
+import pandas as pd
+import torch
 from apricot.functions import MaxCoverageSelection as MC_Apricot
+from submodlib.functions import FeatureBasedFunction, SetCoverFunction
+
 from triton_submodular.functions import MaxCoverage
 from triton_submodular.optimizers import OptimizerType
-from submodlib.functions import FeatureBasedFunction, SetCoverFunction
 
 
 def time(f):
@@ -24,7 +26,7 @@ def time(f):
             end_time = perf_counter()
             if isinstance(out, list) and isinstance(out[0], tuple):
                 # Submodlib output
-                subset, gains = zip(*out)
+                subset, gains = zip(*out, strict=False)
                 subset, gains = np.array(subset), np.array(gains)
             else:
                 subset, gains = out
@@ -45,10 +47,10 @@ def time(f):
 
 
 def compare_results(atol=1e-2, rtol=1e-2, **reports: tuple[np.ndarray, np.ndarray]):
-    col_names, outs = zip(*reports.items())
-    indices_list, values_list = zip(*outs)
+    col_names, outs = zip(*reports.items(), strict=False)
+    indices_list, values_list = zip(*outs, strict=False)
     table = {}
-    for col, idxs, vals in zip(col_names, indices_list, values_list):
+    for col, idxs, vals in zip(col_names, indices_list, values_list, strict=False):
         table[f"{col}_idx"] = idxs
         table[f"{col}_vals"] = vals
     idx_cols = [f"{col}_idx" for col in col_names]
@@ -129,9 +131,7 @@ def run_submodlib(function, optimizer, opt_kwargs, X, subset_size, func_kwargs, 
     if function is SetCoverFunction:
         func_kwargs["num_concepts"] = d
     obj = function(n=n, **func_kwargs)
-    out = obj.maximize(
-        budget=subset_size, optimizer=optimizer, show_progress=False, **opt_kwargs
-    )
+    out = obj.maximize(budget=subset_size, optimizer=optimizer, show_progress=False, **opt_kwargs)
     return out, obj
 
 

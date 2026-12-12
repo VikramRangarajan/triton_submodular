@@ -1,7 +1,8 @@
-from typing import Literal, TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
+
 from .lazy_greedy import LazyGreedyTriton
-from .stochastic_greedy import StochasticGreedyTriton
 from .naive_greedy import NaiveGreedyTriton as NaiveGreedyTriton
+from .stochastic_greedy import StochasticGreedyTriton
 
 if TYPE_CHECKING:
     from ..functions.base import BaseFunction

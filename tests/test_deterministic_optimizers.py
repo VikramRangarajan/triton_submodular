@@ -1,12 +1,10 @@
 import numpy as np
 import pytest
 import torch
-from apricot.functions import (
-    FacilityLocationSelection as FLF_Apricot,
-    FeatureBasedSelection as FB_Apricot,
-    GraphCutSelection as GC_Apricot,
-    MaxCoverageSelection as MC_Apricot,
-)
+from apricot.functions import FacilityLocationSelection as FLF_Apricot
+from apricot.functions import FeatureBasedSelection as FB_Apricot
+from apricot.functions import GraphCutSelection as GC_Apricot
+from apricot.functions import MaxCoverageSelection as MC_Apricot
 from submodlib.functions import (
     FacilityLocationFunction,
     FeatureBasedFunction,
@@ -72,7 +70,7 @@ submodlib_optimizer = [
 submodlib_inputs = []
 for submodlib_opt, submodlib_opt_kw, triton_opt, triton_opt_kw in submodlib_optimizer:
     for (submodlib_func, triton_func), (submodlib_kw, triton_kw) in zip(
-        submodlib_functions, submodlib_kwargs
+        submodlib_functions, submodlib_kwargs, strict=False
     ):
         for (n, d), k in TRIALS:
             submodlib_inputs.append(
@@ -138,7 +136,7 @@ apricot_kwargs = [
 apricot_inputs = []
 for apricot_opt, apricot_opt_kw, triton_opt, triton_opt_kw in apricot_optimizers:
     for (apricot_func, triton_func), (apricot_kw, triton_kw) in zip(
-        apricot_functions, apricot_kwargs
+        apricot_functions, apricot_kwargs, strict=False
     ):
         for (n, d), k in TRIALS:
             apricot_inputs.append(

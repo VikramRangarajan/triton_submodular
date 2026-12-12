@@ -3,7 +3,7 @@ name = "triton_submodular"
 version = "0.1.0a1"
 description = "A Triton implementation of greedy submodular algorithms using fused GPU kernels"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10,<3.13"
 dependencies = [
     "triton>=3.4",
     "numpy>=2",
@@ -13,6 +13,10 @@ license = "MIT"
 authors = [
   { name="Vikram Rangarajan", email="rangarav@purdue.edu" },
 ]
+
+[project.optional-dependencies]
+cutedsl = ["nvidia-cutlass-dsl>=4.9.0"]
+bench = ["matplotlib>=3.8", "scikit-learn>=1.4", "datasets>=3.0", "transformers>=4.45"]
 
 [project.urls]
 Homepage = "https://github.com/VikramRangarajan/triton_submodular/"
@@ -27,9 +31,32 @@ build-backend = "uv_build"
 dev = [
     "apricot-select>=0.6.1",
     "numba>=0.60",
+    "prek>=0.6.1",
     "pytest>=8.4.2",
     "pytest-xdist>=3.8.0",
-    "ruff>=0.14.10",
+    "ruff>=0.17.7",
     "submodlib-py>=0.0.3",
-    "ty>=0.0.11",
+    "ty>=1.4.0",
 ]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+extend-exclude = ["iclrpaper_code"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/triton_submodular/optimizers/*.py" = ["B007", "SIM113"]
+
+[tool.ty.src]
+include = ["src"]
+exclude = ["iclrpaper_code", "benchmarks"]
+
+[tool.ty.rules]
+invalid-argument-type = "ignore"
+import-not-found = "ignore"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

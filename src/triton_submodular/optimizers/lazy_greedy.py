@@ -1,7 +1,8 @@
+from functools import cache
+
 import torch
 import triton
 import triton.language as tl
-from functools import cache
 
 
 @triton.jit
@@ -74,7 +75,7 @@ def get_lazy_greedy_kernel(calculate_gains_fn, update_gains_fn):
             )
             tl.store(max_heap_ptr + idxs, gains, mask=idx_mask)
 
-        for i in range(upper_bound):
+        for _i in range(upper_bound):
             if remaining_budget > 0:
                 _, cur_max_idx = block_argmax(max_heap_ptr, n, BLOCK_N)
                 tl.store(max_heap_ptr + cur_max_idx, -torch.inf)

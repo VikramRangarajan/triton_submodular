@@ -1,19 +1,17 @@
+import numpy as np
+import pytest
+import torch
+from apricot.functions import FacilityLocationSelection as FLF_Apricot
+from apricot.functions import FeatureBasedSelection as FB_Apricot
+from apricot.functions import MaxCoverageSelection as MC_Apricot  # GraphCutSelection as GC_Apricot,
+from test_utils import compare_results, device, generate_data, run_apricot, run_gpu
+
 from triton_submodular.functions import (
     FacilityLocation,
     FeatureBased,
     # GraphCut,
     MaxCoverage,
 )
-from apricot.functions import (
-    FacilityLocationSelection as FLF_Apricot,
-    FeatureBasedSelection as FB_Apricot,
-    # GraphCutSelection as GC_Apricot,
-    MaxCoverageSelection as MC_Apricot,
-)
-from test_utils import compare_results, device, run_apricot, run_gpu, generate_data
-import numpy as np
-import torch
-import pytest
 
 TRIALS = [
     ((2, 10), 1),
@@ -34,7 +32,7 @@ apricot_kwargs = [
 ]
 apricot_inputs = []
 for (apricot_func, triton_func), (apricot_kw, triton_kw) in zip(
-    apricot_functions, apricot_kwargs
+    apricot_functions, apricot_kwargs, strict=False
 ):
     for (n, d), k in TRIALS:
         apricot_inputs.append(

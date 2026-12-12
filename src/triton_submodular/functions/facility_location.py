@@ -31,9 +31,7 @@ def _calculate_gains_triton(
             mask=idx_mask[:, None] & d_mask[None, :],
             other=-torch.inf,
         )
-        cur_max_sims_block = tl.load(
-            current_values + d_idx, mask=d_mask, other=torch.inf
-        )
+        cur_max_sims_block = tl.load(current_values + d_idx, mask=d_mask, other=torch.inf)
         gains += tl.sum(tl.maximum(sim_block - cur_max_sims_block, 0.0), axis=1)
     return gains
 
@@ -63,7 +61,7 @@ class FacilityLocation(BaseGraphFunction):
     def __init__(
         self,
         data: torch.Tensor,
-        metric: Literal["submodlib", "apricot"] = "submodlib",
+        metric: Literal["submodlib", "apricot"] | None = "submodlib",
     ):
         super().__init__(data, _calculate_gains_triton, _update_gains_triton, metric)
 

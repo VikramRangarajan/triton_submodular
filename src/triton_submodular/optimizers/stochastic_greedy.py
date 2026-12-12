@@ -1,13 +1,10 @@
-from math import log
-from typing import Optional
-
-import torch
 from functools import cache
+from math import log
 
-
+import numpy as np
+import torch
 import triton
 import triton.language as tl
-import numpy as np
 
 
 @cache
@@ -62,9 +59,7 @@ def get_stochastic_greedy_kernel(calculate_gains_fn, update_gains_fn):
                 gains_vec = tl.where(j_mask, gains_vec, -torch.inf)
 
                 # Argmax over gains (vector reduction)
-                block_best_gain, block_best_j = tl.max(
-                    gains_vec, axis=0, return_indices=True
-                )
+                block_best_gain, block_best_j = tl.max(gains_vec, axis=0, return_indices=True)
                 update = block_best_gain > best_gain
                 best_gain = tl.where(update, block_best_gain, best_gain)
                 best_j = tl.where(update, block_best_j + s_off, best_j)
@@ -88,7 +83,7 @@ def get_stochastic_greedy_kernel(calculate_gains_fn, update_gains_fn):
             if testing:
                 # Match apricot behavior of sliding everything over
                 # Keeps invariant that indices_ptr remains sorted at all iters
-                n_range = tl.arange(0, triton.next_power_of_2(n))  # type: ignore
+                n_range = tl.arange(0, triton.next_power_of_2(n))
                 big_mask = n_range < n
                 vals = tl.load(indices_ptr + n_range, mask=big_mask, other=n + 1)
                 vals = tl.where(n_range == global_best_idx, n + 1, vals)
@@ -108,7 +103,7 @@ class StochasticGreedyTriton:
         function,
         epsilon: float = 0.1,
         testing: bool = False,
-        seed: Optional[int] = None,
+        seed: int | None = None,
     ):
         self.function = function
         self.epsilon = epsilon

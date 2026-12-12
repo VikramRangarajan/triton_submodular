@@ -52,7 +52,7 @@ class GraphCut(BaseGraphFunction):
     def __init__(
         self,
         data: torch.Tensor,
-        metric: Literal["submodlib", "apricot"] = "submodlib",
+        metric: Literal["submodlib", "apricot"] | None = "submodlib",
     ):
         super().__init__(data, _calculate_gains_triton, _update_gains_triton, metric)
 

@@ -1,5 +1,5 @@
-from typing import Literal, Union
 from functools import cache
+from typing import Literal
 
 import torch
 import triton
@@ -36,8 +36,7 @@ def _calculate_gains_triton(concave_func):
             )
             cur_vals_block = tl.load(current_values + d_idx, mask=d_mask, other=0.0)
             gains += tl.sum(
-                concave_func(cur_vals_block + data_block)
-                - concave_func(cur_vals_block),
+                concave_func(cur_vals_block + data_block) - concave_func(cur_vals_block),
                 axis=1,
             )
         return gains
@@ -93,7 +92,7 @@ class FeatureBased(BaseFunction):
     def __init__(
         self,
         data: torch.Tensor,
-        concave_func: Union[Literal["log", "sqrt", "sigmoid"], triton.JITFunction],
+        concave_func: Literal["log", "sqrt", "sigmoid"] | triton.JITFunction,
     ):
         triton_concave_func = {
             "log": log1p,

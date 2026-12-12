@@ -208,3 +208,7 @@ __marimo__/
 
 .clangd
 *.png
+
+iclrpaper.pdf
+iclrpaper_code/
+benchmarks/data/

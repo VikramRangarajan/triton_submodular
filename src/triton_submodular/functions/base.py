@@ -1,5 +1,6 @@
 import torch
-from ..optimizers import create_optimizer, OptimizerType
+
+from ..optimizers import OptimizerType, create_optimizer
 
 
 class BaseFunction:
@@ -21,7 +22,21 @@ class BaseFunction:
     def evaluate(self, idxs=None) -> torch.Tensor:
         raise NotImplementedError()
 
-    def maximize(self, budget: int, optimizer_type: OptimizerType, **kwargs):
+    def maximize(
+        self,
+        budget: int,
+        optimizer_type: OptimizerType,
+        backend: str = "auto",
+        **kwargs,
+    ):
+        if backend == "auto":
+            from ..backends import cutedsl
+
+            backend = "cutedsl" if cutedsl.supports(self, optimizer_type) else "triton"
+        if backend == "cutedsl":
+            from ..backends import cutedsl
+
+            return cutedsl.maximize(self, budget)
         optimizer = create_optimizer(optimizer_type, self, **kwargs)
         return optimizer.maximize(budget)
 
