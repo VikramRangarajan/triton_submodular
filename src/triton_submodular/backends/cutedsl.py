@@ -139,6 +139,7 @@ def _build(m: int, w: int, blk: int, mode: int, thr: float):
     NW = blk // 32
     pw = 1 << (w - 1).bit_length()
     VEC = m % 4 == 0
+    VEC8 = m % 8 == 0
     big = cutlass.Float32(-1e30)
     imax = cutlass.Int32(2147483647)
     neg = cutlass.Float32(-1.0)
@@ -162,36 +163,51 @@ def _build(m: int, w: int, blk: int, mode: int, thr: float):
         return y
 
     @cute.jit
+    def acc4(s, st, base, j, acc):
+        if mode == 0:
+            d0 = s[base] - st[j]
+            d1 = s[base + 1] - st[j + 1]
+            d2 = s[base + 2] - st[j + 2]
+            d3 = s[base + 3] - st[j + 3]
+            if cutlass.Boolean(d0 > cutlass.Float32(0.0)):
+                acc += d0
+            if cutlass.Boolean(d1 > cutlass.Float32(0.0)):
+                acc += d1
+            if cutlass.Boolean(d2 > cutlass.Float32(0.0)):
+                acc += d2
+            if cutlass.Boolean(d3 > cutlass.Float32(0.0)):
+                acc += d3
+        if mode == 2:
+            acc += cap(s[base], thr - st[j]) + cap(s[base + 1], thr - st[j + 1])
+            acc += cap(s[base + 2], thr - st[j + 2]) + cap(s[base + 3], thr - st[j + 3])
+        if mode == 3 or mode == 4:
+            acc += (phi(st[j] + s[base]) - phi(st[j])) + (
+                phi(st[j + 1] + s[base + 1]) - phi(st[j + 1])
+            )
+            acc += (phi(st[j + 2] + s[base + 2]) - phi(st[j + 2])) + (
+                phi(st[j + 3] + s[base + 3]) - phi(st[j + 3])
+            )
+        return acc
+
+    @cute.jit
     def scan_row(s, st, row, idx, units: int, m: int):
         acc = cutlass.Float32(0.0)
-        if VEC:
+        if VEC8:
+            a0 = cutlass.Float32(0.0)
+            a1 = cutlass.Float32(0.0)
+            j = idx * 8
+            step = units * 8
+            while j < m:
+                base = row * m + j
+                a0 = acc4(s, st, base, j, a0)
+                a1 = acc4(s, st, base + 4, j + 4, a1)
+                j += step
+            acc = a0 + a1
+        elif VEC:
             j = idx * 4
             step = units * 4
             while j < m:
-                base = row * m + j
-                if mode == 0:
-                    d0 = s[base] - st[j]
-                    d1 = s[base + 1] - st[j + 1]
-                    d2 = s[base + 2] - st[j + 2]
-                    d3 = s[base + 3] - st[j + 3]
-                    if cutlass.Boolean(d0 > cutlass.Float32(0.0)):
-                        acc += d0
-                    if cutlass.Boolean(d1 > cutlass.Float32(0.0)):
-                        acc += d1
-                    if cutlass.Boolean(d2 > cutlass.Float32(0.0)):
-                        acc += d2
-                    if cutlass.Boolean(d3 > cutlass.Float32(0.0)):
-                        acc += d3
-                if mode == 2:
-                    acc += cap(s[base], thr - st[j]) + cap(s[base + 1], thr - st[j + 1])
-                    acc += cap(s[base + 2], thr - st[j + 2]) + cap(s[base + 3], thr - st[j + 3])
-                if mode == 3 or mode == 4:
-                    acc += (phi(st[j] + s[base]) - phi(st[j])) + (
-                        phi(st[j + 1] + s[base + 1]) - phi(st[j + 1])
-                    )
-                    acc += (phi(st[j + 2] + s[base + 2]) - phi(st[j + 2])) + (
-                        phi(st[j + 3] + s[base + 3]) - phi(st[j + 3])
-                    )
+                acc = acc4(s, st, row * m + j, j, acc)
                 j += step
         else:
             j = idx
@@ -212,20 +228,40 @@ def _build(m: int, w: int, blk: int, mode: int, thr: float):
         return _sum_red(sm, scan_row(s, st, row, tidx, blk, m), tidx, half)
 
     @cute.jit
+    def upd(cur, a):
+        out = cur
+        if mode == 0:
+            if cutlass.Boolean(a > cur):
+                out = a
+        if mode == 2:
+            out = cap(cur + a, thr)
+        if mode == 3 or mode == 4:
+            out = cur + a
+        if mode == 1:
+            out = cur + cutlass.Float32(2.0) * a
+        return out
+
+    @cute.jit
     def step_state(st, s, row, tidx, m: int, blk: int):
-        j = tidx
-        while j < m:
-            a = s[row * m + j]
-            if mode == 0:
-                if cutlass.Boolean(a > st[j]):
-                    st[j] = a
-            if mode == 2:
-                st[j] = cap(st[j] + a, thr)
-            if mode == 3 or mode == 4:
-                st[j] = st[j] + a
-            if mode == 1:
-                st[j] = st[j] + cutlass.Float32(2.0) * a
-            j += blk
+        if VEC8:
+            j = tidx * 8
+            step = blk * 8
+            while j < m:
+                base = row * m + j
+                st[j] = upd(st[j], s[base])
+                st[j + 1] = upd(st[j + 1], s[base + 1])
+                st[j + 2] = upd(st[j + 2], s[base + 2])
+                st[j + 3] = upd(st[j + 3], s[base + 3])
+                st[j + 4] = upd(st[j + 4], s[base + 4])
+                st[j + 5] = upd(st[j + 5], s[base + 5])
+                st[j + 6] = upd(st[j + 6], s[base + 6])
+                st[j + 7] = upd(st[j + 7], s[base + 7])
+                j += step
+        else:
+            j = tidx
+            while j < m:
+                st[j] = upd(st[j], s[row * m + j])
+                j += blk
 
     @cute.jit
     def tile_top2(ub, ui, r1, j1, r2, j2, tidx, half, pw, blk):
@@ -264,6 +300,7 @@ def _build(m: int, w: int, blk: int, mode: int, thr: float):
         ut_a: cute.Tensor,
         sout: cute.Tensor,
         gout: cute.Tensor,
+        stat: cute.Tensor,
         bar: cute.Tensor,
         n: cutlass.Int32,
         k: cutlass.Int32,
@@ -491,10 +528,14 @@ def _build(m: int, w: int, blk: int, mode: int, thr: float):
                         if cutlass.Boolean(tidx == 0):
                             ub[ui2 - r0] = tot2
             cute.arch.sync_threads()
+        if cutlass.Boolean(tidx == 0):
+            if cutlass.Boolean(bidx == 0):
+                stat[0] = rounds
+                stat[1] = nsel
 
     @cute.jit
-    def _go(s1, rs, g_a, t_a, u_a, ut_a, sout, gout, bar, n, k, t, rec):
-        _kernel(s1, rs, g_a, t_a, u_a, ut_a, sout, gout, bar, n, k, t, rec).launch(
+    def _go(s1, rs, g_a, t_a, u_a, ut_a, sout, gout, stat, bar, n, k, t, rec):
+        _kernel(s1, rs, g_a, t_a, u_a, ut_a, sout, gout, stat, bar, n, k, t, rec).launch(
             grid=[t, 1, 1], block=[blk, 1, 1], cooperative=True
         )
 
@@ -703,6 +744,7 @@ def _build_stoch(m: int, w: int, blk: int, mode: int, thr: float, budget: int, s
 _BUFS = {}
 _FNS = {}
 _RS = {}
+STATS = {}
 _SBUFS = {}
 _SFNS = {}
 _SAMP = {}
@@ -721,10 +763,11 @@ def _workspace(n, m, k, dev, t, mode, thr):
             torch.empty(rec, device=dev, dtype=torch.int32),
             torch.zeros(k, device=dev, dtype=torch.int32),
             torch.zeros(k, device=dev, dtype=torch.float32),
+            torch.zeros(4, device=dev, dtype=torch.int32),
             torch.zeros(64, device=dev, dtype=torch.uint32),
         )
         _BUFS[key] = bufs
-    bufs[7].zero_()
+    bufs[8].zero_()
     return key, bufs
 
 
@@ -741,10 +784,11 @@ def _stoch_workspace(n, m, k, dev, t, ssize, mode, thr):
             torch.empty(2 * rec, device=dev, dtype=torch.int32),
             torch.zeros(k, device=dev, dtype=torch.int32),
             torch.zeros(k, device=dev, dtype=torch.float32),
+            torch.zeros(4, device=dev, dtype=torch.int32),
             torch.zeros(64, device=dev, dtype=torch.uint32),
         )
         _SBUFS[key] = bufs
-    bufs[7].zero_()
+    bufs[8].zero_()
     return key, bufs
 
 
@@ -802,6 +846,9 @@ def maximize(function, budget: int, optimizer_type: str = "LazyGreedyTriton", **
         fn = cute.compile(_build(m, w, BLOCK, mode, thr), s1, *bufs, n, budget, t, rec)
         _FNS[key] = fn
     fn(s1, *bufs, n, budget, t, rec)
+    if os.environ.get("SUBMODULAR_STATS") == "1":
+        got = bufs[7].tolist()
+        STATS["rounds"], STATS["nsel"] = int(got[0]), int(got[1])
     return bufs[5].long(), bufs[6].to(s.dtype)
 
 
