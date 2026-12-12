@@ -277,7 +277,9 @@ Attempts to close it, all measured and all slower than the current warp-per-row 
 
 Warp-per-row wins because it keeps many rows in flight; block-wide serializes rows behind block
 reductions, and the 16-float variants regress for reasons I did not isolate (the identical timing for the
-chained and independent versions suggests it is not the accumulator dependency).
+chained and independent versions suggests it is not the accumulator dependency). The shipped kernel uses
+two independent accumulators over eight floats per lane; a 16-float version of the same shape was 2.7x
+slower and was reverted.
 
 Because the per-token cost is ~86% synchronization, this is the one path where the multi-kernel idea
 rejected above would actually pay: a CUDA-graph launch is 1.23 us against the ~12 us of per-token sync,
