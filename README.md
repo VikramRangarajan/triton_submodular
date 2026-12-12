@@ -244,6 +244,46 @@ matrices the optimum is the SM count: at n=1152, T=84 gives 1.13 ms against 1.22
 T=126 for k=512, and at n=3000 T=84 gives 2.13/5.50 ms against 2.09/6.29 at T=168. Hence the adaptive
 rule.
 
+**Stochastic: the byte analysis.** Per token the kernel reads `ssize` distinct sampled rows (random, so
+cold) and broadcasts one admitted row to every CTA for the state update:
+
+| term | HBM bytes per token |
+|---|---|
+| sampled rows | `ssize*m*4` |
+| admitted row | ~0 extra (it was just sampled, so it is L2-resident; the `T*m*4` of requests are L2 hits) |
+| pool, samples, records | `O(T)` ints, negligible |
+
+So total HBM is `k*ssize*m*4`, and `ssize = (n/k)*ln(1/eps)`, which makes `k*ssize*m*4 = n*m*4*ln(1/eps)` -
+**independent of k**. Measured at n=8192 with eps=0.1: k=128 moves 128*147 rows = 617 MB in 2.02 ms
+(305 GB/s), k=512 moves 512*36 rows = 604 MB in 7.55 ms (82 GB/s). Same bytes, 3.7x the time.
+
+Fitting those two points gives `time = 0.18 ms + 14.4 us * k`. The traffic term is only ~2 us of that
+14.4 us, so **stochastic is ~86% per-token synchronization and latency, not bandwidth**. Its "speed of
+light" is therefore `k * (sync + row latency) + bytes/peak`, not `bytes/peak`:
+
+| n | k | bytes | IO floor at peak | measured | fraction of IO floor |
+|---|---|---|---|---|---|
+| 8192 | 128 | 617 MB | 1.03 ms | 2.02 ms | 51% |
+| 8192 | 512 | 604 MB | 1.01 ms | 7.55 ms | 13% |
+
+Attempts to close it, all measured and all slower than the current warp-per-row 8-float scan:
+
+| variant | k=128 | k=512 |
+|---|---|---|
+| warp per row, 8 floats/lane per iteration (current) | **2.02 ms** | **7.55 ms** |
+| block-wide row evaluation (256 threads per row) | 3.07 ms | 8.17 ms |
+| 16 floats/lane, chained accumulator | 5.50 ms | 21.8 ms |
+| 16 floats/lane, four independent accumulators | 5.50 ms | 21.8 ms |
+
+Warp-per-row wins because it keeps many rows in flight; block-wide serializes rows behind block
+reductions, and the 16-float variants regress for reasons I did not isolate (the identical timing for the
+chained and independent versions suggests it is not the accumulator dependency).
+
+Because the per-token cost is ~86% synchronization, this is the one path where the multi-kernel idea
+rejected above would actually pay: a CUDA-graph launch is 1.23 us against the ~12 us of per-token sync,
+which would put k=512 near 1.6 ms instead of 7.55 ms. It does not pay for the deterministic path, where a
+round moves 5.4 MB and the barrier is a small fraction of it.
+
 **Why stochastic does not scale with shape.** It is not bandwidth-bound at all. At n=8192/k=512 a token
 reads 37 rows = 1.2 MB, which is 2 us of traffic at peak, but the token costs 14.7 us. The gap is
 latency: each sampled row is streamed by a single warp, so one row is ~64 dependent 8-float-per-lane
