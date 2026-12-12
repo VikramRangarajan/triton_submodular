@@ -210,6 +210,31 @@ def _build(m: int, w: int, blk: int):
     return _go
 
 
+_BUFS = {}
+_FNS = {}
+
+
+def _workspace(n, m, k, dev, t):
+    key = (n, m, k, str(dev))
+    bufs = _BUFS.get(key)
+    if bufs is None:
+        rec = max(t, BLOCK)
+        bufs = (
+            torch.empty(rec, device=dev, dtype=torch.float32),
+            torch.empty(rec, device=dev, dtype=torch.int32),
+            torch.zeros(4, device=dev, dtype=torch.int32),
+            torch.zeros(2, device=dev, dtype=torch.float32),
+            torch.zeros(k, device=dev, dtype=torch.int32),
+            torch.zeros(k, device=dev, dtype=torch.float32),
+            torch.zeros(4, device=dev, dtype=torch.uint32),
+        )
+        _BUFS[key] = bufs
+    bufs[2].zero_()
+    bufs[3].zero_()
+    bufs[6].zero_()
+    return key, bufs
+
+
 def maximize(function, budget: int):
     s = function.data
     n, m = s.shape
@@ -217,16 +242,14 @@ def maximize(function, budget: int):
     t = min(torch.cuda.get_device_properties(dev).multi_processor_count, n)
     w = (n + t - 1) // t
     t = (n + w - 1) // w
-    rec = max(t, BLOCK)
-    rec_g = torch.empty(rec, device=dev, dtype=torch.float32)
-    rec_t = torch.empty(rec, device=dev, dtype=torch.int32)
-    ctl = torch.zeros(4, device=dev, dtype=torch.int32)
-    ctlf = torch.zeros(2, device=dev, dtype=torch.float32)
-    sout = torch.zeros(budget, device=dev, dtype=torch.int32)
-    gout = torch.zeros(budget, device=dev, dtype=torch.float32)
-    bar = torch.zeros(1, device=dev, dtype=torch.int32)
-    _build(m, w, BLOCK)(s.reshape(-1), rec_g, rec_t, ctl, ctlf, sout, gout, bar, n, budget, t)
-    return sout.long(), gout.to(s.dtype)
+    key, bufs = _workspace(n, m, budget, dev, t)
+    s1 = s.reshape(-1)
+    fn = _FNS.get(key)
+    if fn is None:
+        fn = cute.compile(_build(m, w, BLOCK), s1, *bufs, n, budget, t)
+        _FNS[key] = fn
+    fn(s1, *bufs, n, budget, t)
+    return bufs[4].long(), bufs[5].to(s.dtype)
 
 
 OPT_IN = "SUBMODULAR_CUTEDSL"
