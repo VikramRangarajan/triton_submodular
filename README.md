@@ -333,24 +333,34 @@ declines beyond that and falls back to Triton.
 
 ### Multi-kernel feasibility
 
-`benchmarks/synccost.py` measures the two primitives a split-kernel design would need to trade:
+`benchmarks/synccost.py`, `benchmarks/launchcost.py` and `benchmarks/graphtest.py` measure the three
+primitives a split-kernel design would trade against:
 
 ```
-grid barrier (84 blocks, back to back):  59.57 us each
-kernel launch:  eager 15.35 us   cudagraph 1.23 us
+grid barrier (84 blocks, back to back):  54.05 us each
+kernel launch:  eager 11.04 us (triton)   cudagraph 1.21 us
+CuteDSL compiled launch:                 32.12 us per call (CPU-bound)
+CuteDSL kernel inside torch.cuda.graph:  capture rejected / empty graph
 ```
 
-The 59.6 us is a pathological ceiling: 200 barriers with no work between them, so every block spins on
-the same line. In the real kernels the sync costs far less - the stochastic kernel completes a whole
-token (one barrier plus sample evaluation) in 5.9 us at n=1152 - and the large-shape round at n=8192 is
-121 us, of which the row reads are 20-30 us.
+The last two numbers rule the design out for this DSL. A split design needs at least two launches per
+token; at 32 us of CPU time per launch that is 64 us per token against the fused kernel's 14.7 us, and
+the per-launch cost cannot be amortised because CuteDSL launches do not go through the capturing stream -
+`torch.cuda.graph` produces an empty graph (with a warning) rather than an error, so a capture-based
+approach silently records nothing.
 
-So a two-tier reduction over a temporary buffer, with the second kernel launched from a CUDA graph,
-would replace a ~3-5 us grid barrier with a ~1.2 us launch plus a round trip through global memory for
-the partial sums and the state vector (which would no longer stay resident in shared memory). The
-saving is a few microseconds against a 121 us round, and it does not remove the real cost, which is
-waiting for the slowest block - a kernel boundary waits just as long. Not worth it for this algorithm;
-it would only pay if the barrier stayed at its 60 us ceiling.
+So for stochastic the fused kernel is the right structure on this runtime: its ~5.9 us grid barrier is
+already cheaper than one 32 us kernel launch, and the barrier floor is what bounds the token cost. The
+apparent 1.21 us cudagraph launch in the table is a triton measurement, not a CuteDSL one, and does not
+apply.
+
+For the deterministic path the same conclusion holds a fortiori: a round moves 5.4 MB at n=8192, so the
+~9 us barrier is a small fraction, and kernel boundaries would additionally cost a round trip through
+global memory for partial sums and the state vector (which no longer stays in shared memory).
+
+Reaching the barrier floor for stochastic would need either a lower-overhead launch path from the DSL
+(newer nvidia-cutlass-dsl release) or one kernel per token with the whole token fused, which is what the
+current kernel already does.
 
 ## Development
 
