@@ -473,13 +473,22 @@ def maximize(function, budget: int):
 def _spec(function):
     from ..functions.facility_location import FacilityLocation
     from ..functions.feature_based import FeatureBased
+    from ..functions.graph_cut import GraphCut
+    from ..functions.max_coverage import MaxCoverage
 
     kind = type(function)
     if kind is FacilityLocation:
         return (0, 0.0)
+    if kind is GraphCut:
+        return (1, 0.0)
+    if kind is MaxCoverage:
+        return (2, float(function.threshold))
     if kind is FeatureBased:
-        if getattr(function, "concave", None) == "sqrt":
+        concave = getattr(function, "concave", None)
+        if concave == "sqrt":
             return (3, 0.0)
+        if concave == "sigmoid":
+            return (4, 0.0)
     return None
 
 
@@ -498,4 +507,8 @@ def supports(function, optimizer_type: str) -> bool:
     if torch.cuda.get_device_capability() != (8, 6):
         return False
     s = function.data
-    return s.dtype == torch.float32 and s.is_contiguous()
+    if s.dtype != torch.float32 or not s.is_contiguous():
+        return False
+    if _spec(function)[0] == 1:
+        return s.shape[0] == s.shape[1]
+    return True

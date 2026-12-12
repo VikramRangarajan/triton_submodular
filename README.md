@@ -113,21 +113,25 @@ remaining cost is that it admits one token per round while the reference admits 
 
 The kernel is generated per function from two primitives, a per-target gain scan and a per-target state
 update, selected by a compile-time `mode`: facility location (max-coverage state), graph cut (linear
-state with row sums), max coverage (clipped state) and feature based (concave transform of the running
-sum, `sqrt`). Every mode runs the same candidate scheduling, so the fused kernel is not specific to
-facility location.
+state plus row sums), max coverage (clipped state) and feature based (concave transform of the running
+sum). Every mode runs the same candidate scheduling, so the fused kernel is not specific to facility
+location.
 
-The fast path is enabled where it reproduces the Triton path exactly:
+`benchmarks/groundtruth.py` compares both GPU paths against a plain vectorised greedy on the same matrix.
+CuteDSL matches it on every configuration; the Triton path diverges on two:
 
-| function | status |
-|---|---|
-| `FacilityLocation` | exact, enabled |
-| `FeatureBased("sqrt")` | exact, enabled |
-| `GraphCut` | implemented, falls back: ordering differs, objective within 6e-5 relative at n=3000 |
-| `MaxCoverage` | implemented, falls back: identical objective, different order on ties |
-| `FeatureBased("sigmoid")` | implemented, falls back: objective within 1e-8 relative, different order on ties |
+| function | CuteDSL vs ground truth | Triton vs ground truth |
+|---|---|---|
+| `FacilityLocation` | exact | exact |
+| `GraphCut` | exact | exact at k=96, nondeterministic at k=128 (three identical calls, three orders) |
+| `MaxCoverage` | exact | diverges at selection 31 |
+| `FeatureBased("sqrt")` | exact | exact |
+| `FeatureBased("sigmoid")` | exact | diverges at selection 32 |
 
-The fallback cases run the Triton path, which is unchanged.
+All four functions therefore take the CuteDSL path on `sm86`. The `MaxCoverage` and
+`FeatureBased("sigmoid")` divergences may be accumulated float error in the Triton reductions rather than
+a logic error; they are deterministic run to run, so they are reproducible with
+`python benchmarks/groundtruth.py`.
 
 ## Development
 
