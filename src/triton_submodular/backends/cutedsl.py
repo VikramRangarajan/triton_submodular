@@ -458,6 +458,9 @@ def _build(m: int, w: int, blk: int, mode: int, thr: float):
         nsel = cutlass.Int32(1)
         p = cutlass.Int32(0)
         rounds = cutlass.Int32(0)
+        n_cand = cutlass.Int32(0)
+        n_ref = cutlass.Int32(0)
+        n_ru = cutlass.Int32(0)
         while cutlass.Boolean(mode == 1) & cutlass.Boolean(nsel < k):
             bg = big
             bi = imax
@@ -502,6 +505,7 @@ def _build(m: int, w: int, blk: int, mode: int, thr: float):
             loc = ci - r0
             g = big
             if have:
+                n_cand = n_cand + cutlass.Int32(1)
                 if mode == 1:
                     if cutlass.Boolean(tidx == 0):
                         g = rsv[loc] - st[ci]
@@ -546,6 +550,7 @@ def _build(m: int, w: int, blk: int, mode: int, thr: float):
                         if cutlass.Boolean(tidx == 0):
                             ub[loc] = big
                     else:
+                        n_ref = n_ref + cutlass.Int32(1)
                         if mode == 1:
                             if cutlass.Boolean(tidx == 0):
                                 ub[loc] = rsv[loc] - st[ci]
@@ -564,14 +569,16 @@ def _build(m: int, w: int, blk: int, mode: int, thr: float):
                         if cutlass.Boolean(tidx == 0):
                             ub[ui2 - r0] = rsv[ui2 - r0] - st[ui2]
                     else:
+                        n_ru = n_ru + cutlass.Int32(1)
                         tot2 = gain_row(s, st, ui2, tidx, sm, half, m, blk)
                         if cutlass.Boolean(tidx == 0):
                             ub[ui2 - r0] = tot2
             cute.arch.sync_threads()
         if cutlass.Boolean(tidx == 0):
-            if cutlass.Boolean(bidx == 0):
-                stat[0] = rounds
-                stat[1] = nsel
+            stat[4 * bidx + 0] = rounds
+            stat[4 * bidx + 1] = n_cand
+            stat[4 * bidx + 2] = n_ref
+            stat[4 * bidx + 3] = n_ru
 
     @cute.jit
     def _go(s1, rs, g_a, t_a, u_a, ut_a, sout, gout, stat, bar, n, k, t, rec):
@@ -803,7 +810,7 @@ def _workspace(n, m, k, dev, t, mode, thr):
             torch.empty(rec, device=dev, dtype=torch.int32),
             torch.zeros(k, device=dev, dtype=torch.int32),
             torch.zeros(k, device=dev, dtype=torch.float32),
-            torch.zeros(4, device=dev, dtype=torch.int32),
+            torch.zeros(4 * max(t, BLOCK), device=dev, dtype=torch.int32),
             torch.zeros(64, device=dev, dtype=torch.uint32),
         )
         _BUFS[key] = bufs
@@ -887,7 +894,11 @@ def maximize(function, budget: int, optimizer_type: str = "LazyGreedyTriton", **
     fn(s1, *bufs, n, budget, t, rec)
     if os.environ.get("SUBMODULAR_STATS") == "1":
         got = bufs[7].tolist()
-        STATS["rounds"], STATS["nsel"] = int(got[0]), int(got[1])
+        per = [got[i : i + 4] for i in range(0, len(got), 4)]
+        STATS["rounds"] = max(v[0] for v in per)
+        STATS["n_cand"] = sum(v[1] for v in per)
+        STATS["n_ref"] = sum(v[2] for v in per)
+        STATS["n_ru"] = sum(v[3] for v in per)
     return bufs[5].long(), bufs[6].to(s.dtype)
 
 

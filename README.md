@@ -190,34 +190,42 @@ a tile's live rows each round, which costs `O(n)` scalar reads per token and is 
 
 ### Speed of light
 
-`benchmarks/sol.py` reports achieved bandwidth against the 597 GB/s measured peak, using an HBM model of
-`2*n*m*4` (two init sweeps) + `rounds*T*m*4` (one candidate row per CTA per round) + `k*m*4` (each admitted
-row) for the deterministic path, and `k*ssize*m*4 + k*n*4` for stochastic.
+`benchmarks/sol.py` reports achieved bandwidth against the 597 GB/s measured peak. The kernel counts its
+own traffic per CTA (candidate evaluations, refreshes on admission, runner-up evaluations on rejection),
+so the byte total is measured rather than modelled:
 
-| path | n | k | ms | rounds or rows per token | achieved | % of peak | vs reference |
-|---|---|---|---|---|---|---|---|
-| deterministic | 8192 | 128 | 20.8 | 11.4 rounds | 219 GB/s | **36.7%** | 0.39x |
-| deterministic | 8192 | 512 | 29.1 | 4.04 rounds | 215 GB/s | **36.1%** | 0.39x |
-| stochastic | 8192 | 128 | 2.19 | 147 rows | 283 GB/s | **47.5%** | 0.10x lazy |
-| stochastic | 8192 | 512 | 8.26 | 36 rows | 75 GB/s | **12.6%** | 0.28x lazy |
+| path | n | k | ms | rounds or rows per token | evals/round | achieved | % of peak | vs reference |
+|---|---|---|---|---|---|---|---|---|
+| deterministic | 8192 | 128 | 20.8 | 11.4 rounds | 2.00 | 413 GB/s | **69.1%** | 0.39x |
+| deterministic | 8192 | 512 | 29.0 | 4.04 rounds | 2.00 | 411 GB/s | **68.8%** | 0.39x |
+| stochastic | 8192 | 128 | 2.19 | 147 rows | - | 283 GB/s | **47.5%** | 0.11x of lazy |
+| stochastic | 8192 | 512 | 8.26 | 36 rows | - | 75 GB/s | **12.6%** | 0.28x of lazy |
 
-Stochastic reaches the highest fraction of peak because at k=128 it streams 147 sampled rows per token;
-at k=512 it samples only 36 rows, so the per-token state update dominates and it drops to 12.6%. The
-deterministic path sits near 35% because a round moves only `T*m*4` bytes against a ~9 us sync and
-reduction cost, and it needs one round per candidate.
+An earlier revision of this section reported ~36% for the deterministic path. That was a lower bound that
+assumed one row read per round; the counters show exactly two (the candidate plus either a refresh after
+an admission or the runner-up after a rejection), which doubles the traffic and puts the real figure at
+69%.
+
+What remains is sync, not bandwidth: a round moves 5.4 MB at n=8192 in ~14 us, and the gap to peak is the
+grid barrier plus the reductions. Rows read per token is already competitive - 22.8 for k=128 against the
+reference's 23 rounds per token - so the levers are a cheaper barrier, not less traffic.
+
+Stochastic reaches the highest fraction of peak for small k because it streams many sampled rows per
+token; at k=512 it samples only 36 rows, so the per-token state update dominates and it drops to 12.6%.
 
 Large shapes stop at `m = 11500` (46 KB of state per CTA, the static shared-memory limit); `supports()`
-declines beyond that and falls back to Triton. Two things were measured there:
+declines beyond that and falls back to Triton. Paths measured and rejected:
 
-- **State in global memory** removes the limit and works at n=16384 and 32768, but the per-CTA copies
-  (T*m*4 = 5.4 MB at n=16384) no longer fit in the 6 MB L2 alongside the row traffic. At n=16384/k=512 it
-  took 195 ms against the reference's 122 ms, 1.6x slower, and cost ~30% even at n=8192. Reverted.
-- The reference keeps its coverage vector in **opt-in dynamic shared memory** (64 KB at m=16384), which
-  is what lets it run there. CuteDSL exposes this as `cute.arch.dynamic_smem_size` and
-  `cute.arch.get_dyn_smem`; wiring the state through it is the next step for large m.
+- **State in global memory** removes the limit and runs at n=16384 and 32768, but the per-CTA copies
+  (T*m*4 = 5.4 MB at n=16384) no longer fit in the 6 MB L2 beside the row traffic: 195 ms against the
+  reference's 122 ms at n=16384/k=512, 1.6x slower, and ~30% worse even at n=8192. Reverted.
+- **Opt-in dynamic shared memory** is what the reference uses. `cute.arch.get_dyn_smem` with `smem=` in
+  `LaunchConfig` works in isolation, including alongside static allocations and through `@cute.jit`
+  helpers, and the real kernel runs correctly with it at n=256 and n=1024. It then faults with an illegal
+  address when several cutedsl kernels run in one process, so it is not shipped.
 
-The reference cannot run n=32768 at all: its cooperative launch needs 138 KB of shared memory per block
-and cannot co-schedule.
+The reference cannot run n=32768 at all: its cooperative launch needs 138 KB per block and cannot
+co-schedule.
 
 ### Multi-kernel feasibility
 
