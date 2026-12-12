@@ -133,6 +133,45 @@ def _rec_best(vals, idxs, base, count, sv, si, tidx, blk: int, half: int, big, i
     return _argmax_red(sv, si, tidx, half)
 
 
+@cute.jit
+def _rec_best2(v1, i1, v2, i2, base1, base2, count, p1, q1, p2, q2, tidx, blk: int, half: int):
+    il = tidx
+    while il < blk:
+        p1[il] = cutlass.Float32(-1e30)
+        q1[il] = cutlass.Int32(2147483647)
+        p2[il] = cutlass.Float32(-1e30)
+        q2[il] = cutlass.Int32(2147483647)
+        il += blk
+    il = tidx
+    while il < count:
+        p1[il] = v1[base1 + il]
+        q1[il] = i1[base1 + il]
+        p2[il] = v2[base2 + il]
+        q2[il] = i2[base2 + il]
+        il += blk
+    cute.arch.sync_threads()
+    h = half
+    while h > 0:
+        if cutlass.Boolean(tidx < h):
+            a = p1[tidx]
+            b = p1[tidx + h]
+            ai = q1[tidx]
+            bi = q1[tidx + h]
+            if cutlass.Boolean(b > a) | (cutlass.Boolean(b == a) & cutlass.Boolean(bi < ai)):
+                p1[tidx] = b
+                q1[tidx] = bi
+            a2 = p2[tidx]
+            b2 = p2[tidx + h]
+            ai2 = q2[tidx]
+            bi2 = q2[tidx + h]
+            if cutlass.Boolean(b2 > a2) | (cutlass.Boolean(b2 == a2) & cutlass.Boolean(bi2 < ai2)):
+                p2[tidx] = b2
+                q2[tidx] = bi2
+        cute.arch.sync_threads()
+        h = h // 2
+    return p1[0], q1[0], p2[0], q2[0]
+
+
 @cache
 def _build(m: int, w: int, blk: int, mode: int, thr: float):
     half = blk // 2
@@ -487,8 +526,9 @@ def _build(m: int, w: int, blk: int, mode: int, thr: float):
             cute.arch.sync_threads()
             phase = _grid_sync(bar, phase, T, leader)
 
-            bv, bi = _rec_best(g_a, t_a, p * rec, T, r1, j1, tidx, blk, half, big, imax)
-            ustar, utok = _rec_best(u_a, ut_a, 0, T, r2, j2, tidx, blk, half, big, imax)
+            bv, bi, ustar, utok = _rec_best2(
+                g_a, t_a, u_a, ut_a, p * rec, 0, T, r1, j1, r2, j2, tidx, blk, half
+            )
             tie = cutlass.Boolean(bv > ustar) | (
                 cutlass.Boolean(bv == ustar) & cutlass.Boolean(bi < utok)
             )

@@ -196,8 +196,8 @@ row) for the deterministic path, and `k*ssize*m*4 + k*n*4` for stochastic.
 
 | path | n | k | ms | rounds or rows per token | achieved | % of peak | vs reference |
 |---|---|---|---|---|---|---|---|
-| deterministic | 8192 | 128 | 21.3 | 11.2 rounds | 211 GB/s | **35.3%** | 0.40x |
-| deterministic | 8192 | 512 | 29.9 | 3.98 rounds | 206 GB/s | **34.5%** | 0.41x |
+| deterministic | 8192 | 128 | 20.8 | 11.4 rounds | 219 GB/s | **36.7%** | 0.39x |
+| deterministic | 8192 | 512 | 29.1 | 4.04 rounds | 215 GB/s | **36.1%** | 0.39x |
 | stochastic | 8192 | 128 | 2.19 | 147 rows | 283 GB/s | **47.5%** | 0.10x lazy |
 | stochastic | 8192 | 512 | 8.26 | 36 rows | 75 GB/s | **12.6%** | 0.28x lazy |
 
