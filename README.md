@@ -280,6 +280,21 @@ Closing that needs either more warps per sampled row (2 or 4, which would raise 
 rate; 8 was measured and lost) or a cheaper barrier. With 500 GB/s streaming the k=512 case would go to
 roughly 4.2 ms, so ~1.8x is the most available from this direction.
 
+The tile count for stochastic is already at its optimum, and the reason is a cliff rather than a smooth
+trade-off - a sampled row is owned by one warp, so the CTA count has to cover `ssize` rows or the warps
+start doubling up:
+
+| T | k=128 (ssize=147) | k=512 (ssize=36) |
+|---|---|---|
+| 4 | 7.09 ms | 11.76 ms |
+| 8 | 4.51 ms | 7.56 ms |
+| 16 | 3.25 ms | 7.55 ms |
+| 19 (current rule: `ceil(ssize/8)`, floor 8) | **2.02 ms** | - |
+| 32 | 2.05 ms | 7.67 ms |
+
+At k=128 the jump from 3.25 ms at T=16 to 2.02 ms at T=19 is the point where `T*8` warps first cover all
+147 rows. The rule `t = max(8, ceil(ssize/BLOCK*32))` therefore sits on the right side of the cliff.
+
 Attempts to close it, all measured and all slower than the current warp-per-row 8-float scan:
 
 | variant | k=128 | k=512 |
