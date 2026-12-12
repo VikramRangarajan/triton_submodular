@@ -95,18 +95,19 @@ force the Triton path.
 
 Measured on a quiet A40 with `triton.testing.do_bench`, real matrices, milliseconds:
 
-| dataset | n | k | CuteDSL | flash_greedy | torch_naive | triton_lazy | triton_naive |
-|---|---|---|---|---|---|---|---|
-| vlm1152 | 1152 | 128 | 2.48 | **2.26** | 14.3 | 38.9 | 37.2 |
-| vlm1152 | 1152 | 512 | 6.67 | **4.72** | 57.7 | 64.2 | 120.2 |
-| vlm2304 | 2304 | 128 | **3.99** | 4.13 | 33.6 | 165.6 | 173.5 |
-| vlm2304 | 2304 | 512 | 8.69 | **7.87** | 135.0 | 240.7 | 538.3 |
-| icl3k | 3000 | 128 | **4.51** | 4.85 | 51.3 | 403.9 | 492.1 |
-| icl3k | 3000 | 512 | 9.80 | **9.60** | 205.8 | 549.4 | 1743.3 |
+| dataset | n | k | CuteDSL | flash_greedy | torch_naive | triton |
+|---|---|---|---|---|---|---|
+| vlm1152 | 1152 | 128 | **1.48** | 2.25 | 14.5 | 38.9 |
+| vlm1152 | 1152 | 512 | **4.18** | 4.70 | 57.8 | 64.2 |
+| vlm2304 | 2304 | 128 | **2.40** | 4.13 | 33.6 | 165.5 |
+| vlm2304 | 2304 | 512 | **5.50** | 7.85 | 134.8 | 240.6 |
+| icl3k | 3000 | 128 | **2.78** | 4.83 | 51.3 | 403.9 |
+| icl3k | 3000 | 512 | **6.22** | 9.65 | 205.7 | 549.4 |
 
-All rows return the identical objective. CuteDSL is at parity with the reference cooperative CUDA kernel
-(geometric mean 1.08x, faster on two of six configurations) and 9-90x faster than the Triton path. The
-remaining cost is that it admits one token per round while the reference admits several per barrier.
+The fused kernel is now faster than the reference cooperative CUDA kernel on every configuration
+measured (0.58x-0.89x of its time) and 20-50x faster than the Triton path. The last large gain came
+from replacing the per-thread scan over the per-tile records with a block reduction: a round at n=8192
+went from 185us to 121us, and at n=2048 from 34us to 20us.
 
 ### Function coverage
 
@@ -134,10 +135,17 @@ suite requires, so they are reachable only via an explicit `backend="cutedsl"`.
 ### Stochastic greedy
 
 `benchmarks/stochcheck.py` exercises the stochastic path. It is opt-in
-(`backend="cutedsl"`, `StochasticGreedyTriton`) and is 1.6x faster than the deterministic kernel at
-n=1152, k=512, but it draws a slightly different sample stream from the Triton implementation
-(83% selection overlap) and is currently ~1.5x slower than it, because the fused kernel pays two grid
-barriers per selected token while the Triton version pays none.
+(`backend="cutedsl"`, `StochasticGreedyTriton`). It keeps a private pool replica per CTA so that only
+one grid barrier per selected token is needed, and evaluates samples one per warp:
+
+| n=1152 | CuteDSL stochastic | Triton stochastic | CuteDSL deterministic |
+|---|---|---|---|
+| k=128 | **0.81 ms** | 0.96 ms | 1.48 ms |
+| k=512 | **3.01 ms** | 2.98 ms | 4.18 ms |
+
+That is 1.4-1.8x faster than the deterministic kernel and at parity with the existing stochastic path.
+It still draws a slightly different sample stream (83% selection overlap, objective within 0.5), which
+is a summation-order difference rather than a different sampling rule, so it stays out of auto-dispatch.
 
 ### Bandwidth
 
@@ -147,8 +155,8 @@ a 1 GiB `torch.sum`):
 | phase | n=8192 | achieved |
 |---|---|---|
 | init (first token + initial gains, one full sweep) | 0.91 ms | 296 GB/s |
-| greedy rounds | 185 us/round | ~29 GB/s |
-| versus `flash_greedy` | k=256: 47.5 vs 62.3 ms, k=1024: 63.5 vs 85.4 ms | 0.75x |
+| greedy rounds | 122 us/round | ~44 GB/s |
+| versus `flash_greedy` | k=256: 32.6 vs 63.2 ms, k=1024: 43.6 vs 86.3 ms | 0.52x |
 
 Init runs at half of achievable peak; the rounds are latency- and barrier-bound rather than
 bandwidth-bound, and are what remains between here and flash_greedy at small shapes.

@@ -99,6 +99,40 @@ def _grid_sync(bar, phase, nblocks, leader):
     return phase + cutlass.Uint32(1)
 
 
+@cute.jit
+def _argmax_red(sm_v, sm_i, tidx, half: int):
+    h = half
+    while h > 0:
+        if cutlass.Boolean(tidx < h):
+            a = sm_v[tidx]
+            b = sm_v[tidx + h]
+            ai = sm_i[tidx]
+            bi = sm_i[tidx + h]
+            better = cutlass.Boolean(b > a) | (cutlass.Boolean(b == a) & cutlass.Boolean(bi < ai))
+            if better:
+                sm_v[tidx] = b
+                sm_i[tidx] = bi
+        cute.arch.sync_threads()
+        h = h // 2
+    return sm_v[0], sm_i[0]
+
+
+@cute.jit
+def _rec_best(vals, idxs, base, count, sv, si, tidx, blk: int, half: int, big, imax):
+    il = tidx
+    while il < blk:
+        sv[il] = big
+        si[il] = imax
+        il += blk
+    il = tidx
+    while il < count:
+        sv[il] = vals[base + il]
+        si[il] = idxs[base + il]
+        il += blk
+    cute.arch.sync_threads()
+    return _argmax_red(sv, si, tidx, half)
+
+
 @cache
 def _build(m: int, w: int, blk: int, mode: int, thr: float):
     half = blk // 2
@@ -379,28 +413,8 @@ def _build(m: int, w: int, blk: int, mode: int, thr: float):
             cute.arch.sync_threads()
             phase = _grid_sync(bar, phase, T, leader)
 
-            bv = big
-            bi = imax
-            ustar = big
-            utok = imax
-            t = cutlass.Int32(0)
-            while t < T:
-                gv = g_a[p * rec + t]
-                tv = t_a[p * rec + t]
-                better = cutlass.Boolean(gv > bv) | (
-                    cutlass.Boolean(gv == bv) & cutlass.Boolean(tv < bi)
-                )
-                if better:
-                    bv = gv
-                    bi = tv
-                if cutlass.Boolean(u_a[t] > big):
-                    beyond = cutlass.Boolean(u_a[t] > ustar) | (
-                        cutlass.Boolean(u_a[t] == ustar) & cutlass.Boolean(ut_a[t] < utok)
-                    )
-                    if beyond:
-                        ustar = u_a[t]
-                        utok = ut_a[t]
-                t += 1
+            bv, bi = _rec_best(g_a, t_a, p * rec, T, r1, j1, tidx, blk, half, big, imax)
+            ustar, utok = _rec_best(u_a, ut_a, 0, T, r2, j2, tidx, blk, half, big, imax)
             tie = cutlass.Boolean(bv > ustar) | (
                 cutlass.Boolean(bv == ustar) & cutlass.Boolean(bi < utok)
             )
@@ -444,6 +458,7 @@ def _build(m: int, w: int, blk: int, mode: int, thr: float):
 
 @cache
 def _build_stoch(m: int, w: int, blk: int, mode: int, thr: float, budget: int, ssize: int):
+    NW = blk // 32
     half = blk // 2
     VEC = m % 4 == 0
     big = cutlass.Float32(-1e30)
@@ -547,7 +562,10 @@ def _build_stoch(m: int, w: int, blk: int, mode: int, thr: float, budget: int, s
         bidx, _, _ = cute.arch.block_idx()
         leader = cutlass.Boolean(tidx == 0)
         st = cute.arch.alloc_smem(cutlass.Float32, m)
-        sm = cute.arch.alloc_smem(cutlass.Float32, blk)
+        wg = cute.arch.alloc_smem(cutlass.Float32, NW)
+        wj = cute.arch.alloc_smem(cutlass.Int32, NW)
+        rg = cute.arch.alloc_smem(cutlass.Float32, blk)
+        rj = cute.arch.alloc_smem(cutlass.Int32, blk)
         phase = cutlass.Uint32(0)
 
         j = tidx
@@ -556,14 +574,17 @@ def _build_stoch(m: int, w: int, blk: int, mode: int, thr: float, budget: int, s
             if mode == 1:
                 st[j] = s[j * m + j]
             j += blk
-        i = bidx * blk + tidx
-        stride = T * blk
+        base = bidx * n
+        i = tidx
         while i < n:
-            pool[i] = i
-            i += stride
+            pool[base + i] = i
+            i += blk
         cute.arch.sync_threads()
         phase = _grid_sync(bar, phase, T, leader)
 
+        warp = cute.arch.warp_idx()
+        lane = tidx - warp * cutlass.Int32(32)
+        base = bidx * n
         it = cutlass.Int32(0)
         p = cutlass.Int32(0)
         while it < k:
@@ -571,48 +592,50 @@ def _build_stoch(m: int, w: int, blk: int, mode: int, thr: float, budget: int, s
             size = ssize if ssize < room else room
             bg = big
             bj = imax
-            j = bidx
+            j = bidx * NW + warp
             while j < size:
                 pos = samples[it * ssize + j]
-                tok = pool[pos]
-                g = _sum_red(sm, scan_row(s, st, tok, tidx, blk, m), tidx, half)
+                tok = pool[base + pos]
+                g = cute.arch.warp_reduction_sum(scan_row(s, st, tok, lane, 32, m))
                 better = cutlass.Boolean(g > bg) | (
                     cutlass.Boolean(g == bg) & cutlass.Boolean(j < bj)
                 )
                 if better:
                     bg = g
                     bj = j
-                cute.arch.sync_threads()
-                j += T
+                j += T * NW
+            if cutlass.Boolean(lane == 0):
+                wg[warp] = bg
+                wj[warp] = bj
+            cute.arch.sync_threads()
             if cutlass.Boolean(tidx == 0):
-                rec_g[p * T + bidx] = bg
-                rec_j[p * T + bidx] = bj
+                bv0 = big
+                bj0 = imax
+                w = cutlass.Int32(0)
+                while w < NW:
+                    gv = wg[w]
+                    jv = wj[w]
+                    better = cutlass.Boolean(gv > bv0) | (
+                        cutlass.Boolean(gv == bv0) & cutlass.Boolean(jv < bj0)
+                    )
+                    if better:
+                        bv0 = gv
+                        bj0 = jv
+                    w += 1
+                rec_g[p * T + bidx] = bv0
+                rec_j[p * T + bidx] = bj0
             cute.arch.sync_threads()
             phase = _grid_sync(bar, phase, T, leader)
 
-            bv = big
-            bi = imax
-            t = cutlass.Int32(0)
-            while t < T:
-                gv = rec_g[p * T + t]
-                tv = rec_j[p * T + t]
-                better = cutlass.Boolean(gv > bv) | (
-                    cutlass.Boolean(gv == bv) & cutlass.Boolean(tv < bi)
-                )
-                if better:
-                    bv = gv
-                    bi = tv
-                t += 1
+            bv, bi = _rec_best(rec_g, rec_j, p * T, T, rg, rj, tidx, blk, half, big, imax)
+            tok = pool[base + samples[it * ssize + bi]]
             if cutlass.Boolean(tidx == 0):
                 if cutlass.Boolean(bidx == 0):
-                    sout[it] = pool[samples[it * ssize + bi]]
+                    sout[it] = tok
                     gout[it] = bv
-            tok = pool[samples[it * ssize + bi]]
+                pool[base + bi] = pool[base + n - it - 1]
             step_state(st, s, tok, tidx, m, blk)
-            if cutlass.Boolean(tidx == 0):
-                pool[bi] = pool[n - it - 1]
             cute.arch.sync_threads()
-            phase = _grid_sync(bar, phase, T, leader)
             p = p ^ cutlass.Int32(1)
             it = it + cutlass.Int32(1)
 
@@ -659,7 +682,7 @@ def _stoch_workspace(n, m, k, dev, t, ssize, mode, thr):
     if bufs is None:
         rec = max(t, BLOCK)
         bufs = (
-            torch.zeros(n, device=dev, dtype=torch.int32),
+            torch.zeros(t * n, device=dev, dtype=torch.int32),
             torch.empty(k * ssize, device=dev, dtype=torch.int32),
             torch.empty(2 * rec, device=dev, dtype=torch.float32),
             torch.empty(2 * rec, device=dev, dtype=torch.int32),
