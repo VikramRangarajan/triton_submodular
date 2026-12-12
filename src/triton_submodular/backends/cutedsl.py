@@ -68,6 +68,7 @@ def _grid_sync(bar, phase, nblocks, leader):
 def _build(m: int, w: int, blk: int):
     half = blk // 2
     pw = 1 << (w - 1).bit_length()
+    VEC = m % 4 == 0
     big = cutlass.Float32(-1e30)
     imax = cutlass.Int32(2147483647)
 
@@ -84,6 +85,7 @@ def _build(m: int, w: int, blk: int):
         n: cutlass.Int32,
         k: cutlass.Int32,
         T: cutlass.Int32,
+        rec: cutlass.Int32,
     ):
         tidx, _, _ = cute.arch.thread_idx()
         bidx, _, _ = cute.arch.block_idx()
@@ -99,10 +101,17 @@ def _build(m: int, w: int, blk: int):
         il = cutlass.Int32(0)
         while il < wa:
             acc = cutlass.Float32(0.0)
-            j = tidx
-            while j < m:
-                acc += s[(r0 + il) * m + j]
-                j += blk
+            if VEC:
+                j = tidx * 4
+                while j < m:
+                    base = (r0 + il) * m + j
+                    acc += (s[base] + s[base + 1]) + (s[base + 2] + s[base + 3])
+                    j += blk * 4
+            else:
+                j = tidx
+                while j < m:
+                    acc += s[(r0 + il) * m + j]
+                    j += blk
             tot = _sum_red(sm, acc, tidx, half)
             if cutlass.Boolean(tidx == 0):
                 rs[il] = tot
@@ -139,10 +148,20 @@ def _build(m: int, w: int, blk: int):
         if cutlass.Boolean(tidx == 0) & cutlass.Boolean(bidx == 0):
             sout[0] = v
             gout[0] = g0
-        j = tidx
-        while j < m:
-            ys[j] = s[v * m + j]
-            j += blk
+        if VEC:
+            j = tidx * 4
+            while j < m:
+                base = v * m + j
+                ys[j] = s[base]
+                ys[j + 1] = s[base + 1]
+                ys[j + 2] = s[base + 2]
+                ys[j + 3] = s[base + 3]
+                j += blk * 4
+        else:
+            j = tidx
+            while j < m:
+                ys[j] = s[v * m + j]
+                j += blk
         cute.arch.sync_threads()
 
         nsel = cutlass.Int32(1)
@@ -150,12 +169,30 @@ def _build(m: int, w: int, blk: int):
             il = cutlass.Int32(0)
             while il < wa:
                 acc = cutlass.Float32(0.0)
-                j = tidx
-                while j < m:
-                    d = s[(r0 + il) * m + j] - ys[j]
-                    if cutlass.Boolean(d > cutlass.Float32(0.0)):
-                        acc += d
-                    j += blk
+                if VEC:
+                    j = tidx * 4
+                    while j < m:
+                        base = (r0 + il) * m + j
+                        d0 = s[base] - ys[j]
+                        d1 = s[base + 1] - ys[j + 1]
+                        d2 = s[base + 2] - ys[j + 2]
+                        d3 = s[base + 3] - ys[j + 3]
+                        if cutlass.Boolean(d0 > cutlass.Float32(0.0)):
+                            acc += d0
+                        if cutlass.Boolean(d1 > cutlass.Float32(0.0)):
+                            acc += d1
+                        if cutlass.Boolean(d2 > cutlass.Float32(0.0)):
+                            acc += d2
+                        if cutlass.Boolean(d3 > cutlass.Float32(0.0)):
+                            acc += d3
+                        j += blk * 4
+                else:
+                    j = tidx
+                    while j < m:
+                        d = s[(r0 + il) * m + j] - ys[j]
+                        if cutlass.Boolean(d > cutlass.Float32(0.0)):
+                            acc += d
+                        j += blk
                 tot = _sum_red(sm, acc, tidx, half)
                 if cutlass.Boolean(tidx == 0):
                     rs[il] = tot
@@ -168,42 +205,62 @@ def _build(m: int, w: int, blk: int):
                 il += blk
             cute.arch.sync_threads()
             bg, bt = _argmax_red(rs, rsi, tidx, pw // 2)
+            par = nsel & cutlass.Int32(1)
+            base = par * rec
             if cutlass.Boolean(tidx == 0):
-                rec_g[bidx] = bg
-                rec_t[bidx] = bt
+                rec_g[base + bidx] = bg
+                rec_t[base + bidx] = bt
             phase = _grid_sync(bar, phase, T, leader)
             if cutlass.Boolean(tidx == 0):
                 bv = big
                 bi = imax
                 t = cutlass.Int32(0)
                 while t < T:
-                    better = cutlass.Boolean(rec_g[t] > bv) | (
-                        cutlass.Boolean(rec_g[t] == bv) & cutlass.Boolean(rec_t[t] < bi)
+                    better = cutlass.Boolean(rec_g[base + t] > bv) | (
+                        cutlass.Boolean(rec_g[base + t] == bv)
+                        & cutlass.Boolean(rec_t[base + t] < bi)
                     )
                     if better:
-                        bv = rec_g[t]
-                        bi = rec_t[t]
+                        bv = rec_g[base + t]
+                        bi = rec_t[base + t]
                     t += 1
                 ctl[0] = bi
                 ctlf[0] = bv
             cute.arch.sync_threads()
-            phase = _grid_sync(bar, phase, T, leader)
             tok = ctl[0]
             if cutlass.Boolean(tidx == 0) & cutlass.Boolean(bidx == 0):
                 sout[nsel] = tok
                 gout[nsel] = ctlf[0]
-            j = tidx
-            while j < m:
-                a = s[tok * m + j]
-                if cutlass.Boolean(a > ys[j]):
-                    ys[j] = a
-                j += blk
+            if VEC:
+                j = tidx * 4
+                while j < m:
+                    base = tok * m + j
+                    a0 = s[base]
+                    if cutlass.Boolean(a0 > ys[j]):
+                        ys[j] = a0
+                    a1 = s[base + 1]
+                    if cutlass.Boolean(a1 > ys[j + 1]):
+                        ys[j + 1] = a1
+                    a2 = s[base + 2]
+                    if cutlass.Boolean(a2 > ys[j + 2]):
+                        ys[j + 2] = a2
+                    a3 = s[base + 3]
+                    if cutlass.Boolean(a3 > ys[j + 3]):
+                        ys[j + 3] = a3
+                    j += blk * 4
+            else:
+                j = tidx
+                while j < m:
+                    a = s[tok * m + j]
+                    if cutlass.Boolean(a > ys[j]):
+                        ys[j] = a
+                    j += blk
             cute.arch.sync_threads()
             nsel = nsel + cutlass.Int32(1)
 
     @cute.jit
-    def _go(s1, rec_g, rec_t, ctl, ctlf, sout, gout, bar, n, k, t):
-        _kernel(s1, rec_g, rec_t, ctl, ctlf, sout, gout, bar, n, k, t).launch(
+    def _go(s1, rec_g, rec_t, ctl, ctlf, sout, gout, bar, n, k, t, rec):
+        _kernel(s1, rec_g, rec_t, ctl, ctlf, sout, gout, bar, n, k, t, rec).launch(
             grid=[t, 1, 1], block=[blk, 1, 1], cooperative=True
         )
 
@@ -220,8 +277,8 @@ def _workspace(n, m, k, dev, t):
     if bufs is None:
         rec = max(t, BLOCK)
         bufs = (
-            torch.empty(rec, device=dev, dtype=torch.float32),
-            torch.empty(rec, device=dev, dtype=torch.int32),
+            torch.empty(2 * rec, device=dev, dtype=torch.float32),
+            torch.empty(2 * rec, device=dev, dtype=torch.int32),
             torch.zeros(4, device=dev, dtype=torch.int32),
             torch.zeros(2, device=dev, dtype=torch.float32),
             torch.zeros(k, device=dev, dtype=torch.int32),
@@ -244,21 +301,22 @@ def maximize(function, budget: int):
     t = (n + w - 1) // w
     key, bufs = _workspace(n, m, budget, dev, t)
     s1 = s.reshape(-1)
+    rec = max(t, BLOCK)
     fn = _FNS.get(key)
     if fn is None:
-        fn = cute.compile(_build(m, w, BLOCK), s1, *bufs, n, budget, t)
+        fn = cute.compile(_build(m, w, BLOCK), s1, *bufs, n, budget, t, rec)
         _FNS[key] = fn
-    fn(s1, *bufs, n, budget, t)
+    fn(s1, *bufs, n, budget, t, rec)
     return bufs[4].long(), bufs[5].to(s.dtype)
 
 
-OPT_IN = "SUBMODULAR_CUTEDSL"
+OPT_OUT = "SUBMODULAR_NO_CUTEDSL"
 
 
 def supports(function, optimizer_type: str) -> bool:
     from ..functions.facility_location import FacilityLocation
 
-    if os.environ.get(OPT_IN) != "1":
+    if os.environ.get(OPT_OUT) == "1":
         return False
     if optimizer_type != "NaiveGreedyTriton" or type(function) is not FacilityLocation:
         return False

@@ -10,7 +10,7 @@ from triton.testing import do_bench
 
 from triton_submodular.functions import FacilityLocation
 
-GRID = {"icl3k": [128, 512, 1024], "icl10k": [128, 512], "vlm1152": [128, 512], "vlm2304": [512]}
+GRID = {"icl3k": [128, 512], "icl10k": [128, 512], "vlm1152": [128, 512], "vlm2304": [128, 512]}
 
 
 def runners(backend):

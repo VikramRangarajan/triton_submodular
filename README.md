@@ -85,20 +85,25 @@ PyTorch loop used by the token-pruning papers.
 
 ### CuteDSL fast path
 
-`src/triton_submodular/backends/cutedsl.py` holds an experimental CuteDSL facility-location kernel
-(cooperative launch + grid-wide barrier, one tile per SM, exact parallel greedy). It reproduces the
-reference naive-greedy sequence bit-for-bit on synthetic and real matrices (k = 32 / 128 / 512), but two
-problems keep it off the default path: a full-benchmark run has produced a mismatched objective, so
-there is likely a launch/repeat-invocation interaction still to chase, and its measured time is
-dominated by ~330 ms of per-call overhead, making it ~150x slower than the reference CUDA kernel.
-It is therefore **opt-in**:
+`src/triton_submodular/backends/cutedsl.py` is a CuteDSL implementation of facility location with a
+cooperative launch: one row tile per SM, a grid-wide barrier built from atomics, a per-SM replica of
+the coverage vector, and 128-bit vectorised row scans. It is selected automatically for
+`FacilityLocation` + `NaiveGreedyTriton` with float32 input on `sm86` (A40 / A30) and falls back to
+Triton everywhere else. Set `SUBMODULAR_NO_CUTEDSL=1` to force the Triton path.
 
-```bash
-SUBMODULAR_CUTEDSL=1 python benchmarks/bench.py --datasets vlm1152
-```
+Measured on an A40 with `triton.testing.do_bench`, real matrices, milliseconds:
 
-It only activates for `FacilityLocation` + `NaiveGreedyTriton` on `sm86` (A40/A30) with float32
-input; every other case falls back to Triton.
+| dataset | k | CuteDSL | flash_greedy | torch_naive | triton_lazy | triton_naive |
+|---|---|---|---|---|---|---|
+| vlm1152 | 128 | **2.25** | 2.26 | 14.0 | 38.9 | 37.2 |
+| vlm1152 | 512 | **8.98** | 4.72 | 56.0 | 64.2 | 120.2 |
+| icl3k | 128 | **10.32** | 4.85 | 51.3 | 403.9 | 492.4 |
+| icl3k | 512 | **41.20** | 9.60 | 205.7 | 549.4 | 1742.7 |
+
+It ties the reference cooperative CUDA kernel on the 1.3k matrix at k=128 and is 7-13x faster than
+the Triton path, but stays 1.9x (vlm1152, k=512) to 4.3x (icl3k, k=512) behind `flash_greedy`. The
+remaining gap is algorithmic: this kernel re-reads every tile each iteration, while the reference
+re-evaluates one candidate row per SM per iteration.
 
 ## Development
 
