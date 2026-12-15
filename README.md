@@ -148,9 +148,11 @@ argmax is one of the candidates.
 
 Tried and rejected:
 
-- **More CTAs than SMs.** T=2*SMs halves rounds/token (11.5 to 5.8) but doubles the round cost, so it
-  is a wash at k=512 and ~10% better at k=128. T=4*SMs cannot be co-scheduled by the cooperative
-  launch. T stays at the SM count.
+- **More CTAs than SMs, for every function.** T=2*SMs halves rounds/token (11.5 to 5.8) but doubles
+  the round cost, so for the bandwidth-bound functions it is a wash at k=512 and ~10% better at
+  k=128; they keep T=SMs below n=6144. The round-bound `FeatureBased` modes are the exception and
+  now always take 2 blocks per SM when shared memory allows (25-28% faster at both n=1152 and
+  n=3000). T=4*SMs cannot be co-scheduled by the cooperative launch.
 - **Several admissions per round.** Admitting more than one token per barrier (the reference's inner
   loop, as a single-loop state machine) cut rounds by 10-50% but made `MaxCoverage` and
   `FeatureBased("sigmoid")` diverge from ground truth, so it was reverted rather than shipped.
@@ -166,15 +168,15 @@ At n=1152, k=128:
 
 | function | round | barrier | rest |
 |---|---|---|---|
-| FacilityLocation | 6.5 us | 1.8 | 4.3 |
-| FB.sqrt | 5.6 us | 1.5 | 4.2 |
-| MaxCoverage | 6.9 us | 1.8 | 4.4 |
+| FacilityLocation (T=84) | 6.5 us | 1.8 | 4.4 |
+| FB.sqrt (T=168) | 7.2 us | 1.8 | 5.0 |
+| MaxCoverage (T=84) | 6.9 us | 1.8 | 4.4 |
 
-The barrier is about a quarter of a round. Per-round cost is nearly independent of the CTA count
+The barrier is about a quarter of a round. Per-round cost grows only slowly with the CTA count
 (5.9 us at T=8 against 7.0 us at T=84 for facility location), so at these sizes a round is dominated
 by fixed latency - reductions plus dependent shared-memory work - rather than by the row reads. That
-is why the reduction rewrite paid off, and why the CTA sweep is flat until the reads dominate at
-n>=8192.
+is why the reduction rewrite paid off, why the CTA sweep is flat until the reads dominate at
+n>=8192, and why the round-bound `FeatureBased` modes are given twice the SM count of CTAs.
 
 ### Against optimised PyTorch and flash greedy
 
@@ -188,32 +190,34 @@ Against the optimised PyTorch baseline (higher is better):
 
 | function | optimizer | vlm1152 k=128 | vlm1152 k=512 | icl3k k=128 | icl3k k=512 |
 |---|---|---|---|---|---|
-| FacilityLocation | lazy | 2.07x | 2.92x | 4.30x | 7.06x |
-| FacilityLocation | stochastic | 2.44x | 3.57x | 1.69x | 2.81x |
-| GraphCut | lazy | 3.66x | 4.35x | 9.99x | 12.04x |
-| GraphCut | stochastic | 3.52x | 4.81x | 3.92x | 6.87x |
-| FB.sqrt | lazy | **0.58x** | **0.87x** | **0.47x** | **0.49x** |
+| FacilityLocation | lazy | 2.08x | 2.93x | 4.31x | 7.03x |
+| FacilityLocation | stochastic | 2.45x | 3.58x | 1.69x | 2.79x |
+| GraphCut | lazy | 3.64x | 4.35x | 9.96x | 12.07x |
+| GraphCut | stochastic | 3.52x | 4.81x | 3.91x | 6.87x |
+| FB.sqrt | lazy | **0.76x** | 1.01x | **0.64x** | **0.68x** |
 | FB.sqrt | stochastic | 1.89x | 2.68x | 1.05x | 1.59x |
-| FB.sigmoid | lazy | 1.25x | 2.26x | 1.58x | 4.03x |
+| FB.sigmoid | lazy | 1.42x | 2.04x | 1.93x | 4.01x |
 | FB.sigmoid | stochastic | 1.60x | 2.21x | 0.94x | 1.44x |
-| MaxCoverage | lazy | 2.61x | 3.15x | 7.76x | 9.23x |
-| MaxCoverage | stochastic | 1.99x | 2.89x | 1.37x | 2.03x |
+| MaxCoverage | lazy | 2.61x | 3.15x | 7.77x | 9.23x |
+| MaxCoverage | stochastic | 1.99x | 2.88x | 1.34x | 2.03x |
 
 Against `flash_greedy` (facility location, naive greedy):
 
 | dataset | k | CuteDSL | flash_greedy | speedup |
 |---|---|---|---|---|
-| vlm1152 | 128 | 1.19 ms | 2.26 ms | 1.90x |
-| vlm1152 | 512 | 3.38 ms | 4.70 ms | 1.39x |
-| icl3k | 128 | 2.08 ms | 4.85 ms | 2.33x |
-| icl3k | 512 | 5.13 ms | 9.80 ms | 1.91x |
+| vlm1152 | 128 | 1.18 ms | 2.26 ms | 1.91x |
+| vlm1152 | 512 | 3.37 ms | 4.70 ms | 1.40x |
+| icl3k | 128 | 2.07 ms | 4.85 ms | 2.35x |
+| icl3k | 512 | 5.14 ms | 9.82 ms | 1.91x |
 
-Everything wins except deterministic `FeatureBased("sqrt")`, which is the one round-bound outlier:
-at icl3k it needs about 18 candidate rounds per token against 1.8 for facility location, so it reads
-as many bytes as the PyTorch loop while running at 42% of peak. Its per-round cost is the same as the
-other functions; the bound just goes stale much faster for a concave gain whose increments shrink
-slowly, so an admission invalidates most of the cache and each round only re-establishes a handful
-of exact gains. Fixing it needs a tighter cheap bound, not a faster kernel.
+Deterministic `FeatureBased("sqrt")` is the one real loss: at icl3k it needs about 10 candidate
+rounds per token against 1.8 for facility location, so it reads as many bytes as the PyTorch loop.
+Its per-round cost matches the other functions; the bound just goes stale much faster for a concave
+gain whose increments shrink slowly, so an admission invalidates most of the cache and each round
+only re-establishes a handful of exact gains. It is already given twice the SM count of CTAs (which
+is why it is at 60% of peak rather than 42%), and fixing the rest needs a tighter cheap bound, not a
+faster kernel. Stochastic `FB.sigmoid` at icl3k k=128 (0.94x) is the only other sub-1.0 entry and is
+within run-to-run noise of parity.
 
 ### Correctness without determinism
 

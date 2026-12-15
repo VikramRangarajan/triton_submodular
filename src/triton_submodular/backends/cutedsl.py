@@ -900,13 +900,13 @@ _SFNS = {}
 _SAMP = {}
 
 
-def _ctas(n, dev, m):
+def _ctas(n, dev, m, mode: int = 0):
     sms = torch.cuda.get_device_properties(dev).multi_processor_count
     cap = int(os.environ.get("SUBMODULAR_T", "0"))
     if cap > 0:
         return min(cap, n)
     per_block = 8 * m + 5 * BLOCK * 4 + 4096
-    blocks = 2 if (n >= 6144 and per_block <= 102400) else 1
+    blocks = 2 if ((n >= 6144 or mode >= 3) and per_block <= 102400) else 1
     return min(blocks * sms, n)
 
 
@@ -992,7 +992,7 @@ def maximize(function, budget: int, optimizer_type: str = "LazyGreedyTriton", **
     s = function.data
     n, m = s.shape
     dev = s.device
-    t = _ctas(n, dev, m)
+    t = _ctas(n, dev, m, mode)
     w = (n + t - 1) // t
     t = (n + w - 1) // w
     key, bufs = _workspace(n, m, budget, dev, t, mode, thr)
@@ -1032,7 +1032,7 @@ def maximize_stochastic(function, budget: int, **kwargs):
     s = function.data
     n, m = s.shape
     dev = s.device
-    t = _ctas(n, dev, m)
+    t = _ctas(n, dev, m, mode)
     w = (n + t - 1) // t
     t = (n + w - 1) // w
     ssize = max(1, min(int((n / budget) * -log(epsilon)), n))
