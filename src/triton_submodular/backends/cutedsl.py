@@ -905,8 +905,10 @@ def _ctas(n, dev, m, mode: int = 0):
     cap = int(os.environ.get("SUBMODULAR_T", "0"))
     if cap > 0:
         return min(cap, n)
-    per_block = 8 * m + 5 * BLOCK * 4 + 4096
-    blocks = 2 if ((n >= 6144 or mode >= 3) and per_block <= 102400) else 1
+    # real shared memory per block is ~4 bytes per state entry plus the reduction
+    # scratch; require two blocks to fit comfortably in the 100 KB smem budget.
+    per_block = 4 * m + 5 * BLOCK * 4 + 4096
+    blocks = 2 if ((n >= 6144 or mode >= 3) and per_block <= 48 * 1024) else 1
     return min(blocks * sms, n)
 
 
