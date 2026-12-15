@@ -177,13 +177,12 @@ def _argmax_red(sm_v, sm_i, tidx, half: int):
 def _rec_best(vals, idxs, base, count, sv, si, tidx, blk: int, half: int, big, imax):
     il = tidx
     while il < blk:
-        sv[il] = big
-        si[il] = imax
-        il += blk
-    il = tidx
-    while il < count:
-        sv[il] = vals[base + il]
-        si[il] = idxs[base + il]
+        if cutlass.Boolean(il < count):
+            sv[il] = vals[base + il]
+            si[il] = idxs[base + il]
+        else:
+            sv[il] = big
+            si[il] = imax
         il += blk
     cute.arch.sync_threads()
     return _argmax_red(sv, si, tidx, half)
@@ -193,17 +192,16 @@ def _rec_best(vals, idxs, base, count, sv, si, tidx, blk: int, half: int, big, i
 def _rec_best2(v1, i1, v2, i2, base1, base2, count, p1, q1, p2, q2, tidx, blk: int, half: int):
     il = tidx
     while il < blk:
-        p1[il] = cutlass.Float32(-1e30)
-        q1[il] = cutlass.Int32(2147483647)
-        p2[il] = cutlass.Float32(-1e30)
-        q2[il] = cutlass.Int32(2147483647)
-        il += blk
-    il = tidx
-    while il < count:
-        p1[il] = v1[base1 + il]
-        q1[il] = i1[base1 + il]
-        p2[il] = v2[base2 + il]
-        q2[il] = i2[base2 + il]
+        if cutlass.Boolean(il < count):
+            p1[il] = v1[base1 + il]
+            q1[il] = i1[base1 + il]
+            p2[il] = v2[base2 + il]
+            q2[il] = i2[base2 + il]
+        else:
+            p1[il] = cutlass.Float32(-1e30)
+            q1[il] = cutlass.Int32(2147483647)
+            p2[il] = cutlass.Float32(-1e30)
+            q2[il] = cutlass.Int32(2147483647)
         il += blk
     cute.arch.sync_threads()
     h = half
@@ -580,6 +578,7 @@ def _build(m: int, w: int, blk: int, mode: int, thr: float):
             rounds = rounds + cutlass.Int32(1)
             rt0 = cute.arch.globaltimer_lo()
             cv, ci, uv, ui2 = tile_top2(ub, ui, r1, j1, r2, j2, tidx, half, pw, blk)
+            tt1 = cute.arch.globaltimer_lo()
             have = cutlass.Boolean(ci < r0 + wa) & cutlass.Boolean(cv > neg)
             loc = ci - r0
             g = big
@@ -592,6 +591,11 @@ def _build(m: int, w: int, blk: int, mode: int, thr: float):
                     tot = gain_row(s, st, ci, tidx, sm, half, m, blk, phs)
                     if cutlass.Boolean(tidx == 0):
                         g = tot
+            sc1 = cute.arch.globaltimer_lo()
+            if PROF:
+                if cutlass.Boolean(tidx == 0):
+                    stat[4 * rec + 2 * T + bidx] += sc1 - tt1
+                    stat[4 * rec + 3 * T + bidx] += tt1 - rt0
             cute.arch.sync_threads()
             sure = cutlass.Boolean(ui2 < r0 + wa) & cutlass.Boolean(uv > big)
             if cutlass.Boolean(tidx == 0):
@@ -1019,7 +1023,7 @@ def maximize(function, budget: int, optimizer_type: str = "LazyGreedyTriton", **
         if os.environ.get("SUBMODULAR_PROFILE") == "1":
             rounds = max(STATS["rounds"], 1)
             base = 4 * rec
-            for q, nm in enumerate(("barrier", "rest")):
+            for q, nm in enumerate(("barrier", "rest", "scan", "top2")):
                 tot = sum(got[base + q * t : base + q * t + t])
                 STATS[f"prof_{nm}_ns_per_round"] = tot / rounds / t
     return bufs[5].long(), bufs[6].to(s.dtype)
