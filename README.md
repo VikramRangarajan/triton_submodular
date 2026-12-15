@@ -110,6 +110,14 @@ replacing the per-thread scan over the per-tile records with a block reduction (
 from 185us to 121us), and then from widening the row scans from 4 to 8 floats per lane so each thread
 has two loads in flight (a token at n=8192 went from 121us to 94us).
 
+The block reductions that end every round (argmax with index, top-2, sum) now start with a warp
+butterfly (`shfl.bfly`) and finish inside a single warp, so each is two `__syncthreads` instead of the
+eight-step shared-memory tree. At n=1152 that is 12% off facility location, 15% off
+`FeatureBased("sqrt")` and 10% off `MaxCoverage`. The grid barrier was also rewritten as a monotonic
+arrive counter (`red.release` + acquire-load spin with `nanosleep` backoff) instead of a phase flag
+polled with atomic read-modify-writes; it did not move the in-kernel time measurably, but it is
+simpler and the spin no longer serialises the arrivals.
+
 ### Where the time goes
 
 `benchmarks/bandwidth.py` measures each phase against achievable peak, and `benchmarks/rounds.py`
@@ -146,6 +154,66 @@ Tried and rejected:
 - **Several admissions per round.** Admitting more than one token per barrier (the reference's inner
   loop, as a single-loop state machine) cut rounds by 10-50% but made `MaxCoverage` and
   `FeatureBased("sigmoid")` diverge from ground truth, so it was reverted rather than shipped.
+
+### Phase profiling (sm86)
+
+NVIDIA's IKET only supports sm90+, so the A40 path carries its own profiler. With
+`SUBMODULAR_PROFILE=1` (and `SUBMODULAR_STATS=1`) the round loop timestamps the grid barrier and the
+rest of the round with `%globaltimer` and accumulates per-CTA nanoseconds into the statistics
+buffer; `cutedsl.STATS` then reports `prof_barrier_ns_per_round` and `prof_rest_ns_per_round`.
+
+At n=1152, k=128:
+
+| function | round | barrier | rest |
+|---|---|---|---|
+| FacilityLocation | 6.5 us | 1.8 | 4.3 |
+| FB.sqrt | 5.6 us | 1.5 | 4.2 |
+| MaxCoverage | 6.9 us | 1.8 | 4.4 |
+
+The barrier is about a quarter of a round. Per-round cost is nearly independent of the CTA count
+(5.9 us at T=8 against 7.0 us at T=84 for facility location), so at these sizes a round is dominated
+by fixed latency - reductions plus dependent shared-memory work - rather than by the row reads. That
+is why the reduction rewrite paid off, and why the CTA sweep is flat until the reads dominate at
+n>=8192.
+
+### Against optimised PyTorch and flash greedy
+
+`benchmarks/gpu_opt.py` is the strongest PyTorch baseline: the greedy step is compiled with
+`torch.compile` and the whole k-step loop is captured into a CUDA graph, so a call is one graph
+replay with no launch overhead. `benchmarks/fullbench.py` runs every (function, optimizer) pair
+against it, against the Triton path, and against `flash_greedy` and the plain torch loop for
+facility location. Speedups are baseline time / CuteDSL time; 1.0 means parity.
+
+Against the optimised PyTorch baseline (higher is better):
+
+| function | optimizer | vlm1152 k=128 | vlm1152 k=512 | icl3k k=128 | icl3k k=512 |
+|---|---|---|---|---|---|
+| FacilityLocation | lazy | 2.07x | 2.92x | 4.30x | 7.06x |
+| FacilityLocation | stochastic | 2.44x | 3.57x | 1.69x | 2.81x |
+| GraphCut | lazy | 3.66x | 4.35x | 9.99x | 12.04x |
+| GraphCut | stochastic | 3.52x | 4.81x | 3.92x | 6.87x |
+| FB.sqrt | lazy | **0.58x** | **0.87x** | **0.47x** | **0.49x** |
+| FB.sqrt | stochastic | 1.89x | 2.68x | 1.05x | 1.59x |
+| FB.sigmoid | lazy | 1.25x | 2.26x | 1.58x | 4.03x |
+| FB.sigmoid | stochastic | 1.60x | 2.21x | 0.94x | 1.44x |
+| MaxCoverage | lazy | 2.61x | 3.15x | 7.76x | 9.23x |
+| MaxCoverage | stochastic | 1.99x | 2.89x | 1.37x | 2.03x |
+
+Against `flash_greedy` (facility location, naive greedy):
+
+| dataset | k | CuteDSL | flash_greedy | speedup |
+|---|---|---|---|---|
+| vlm1152 | 128 | 1.19 ms | 2.26 ms | 1.90x |
+| vlm1152 | 512 | 3.38 ms | 4.70 ms | 1.39x |
+| icl3k | 128 | 2.08 ms | 4.85 ms | 2.33x |
+| icl3k | 512 | 5.13 ms | 9.80 ms | 1.91x |
+
+Everything wins except deterministic `FeatureBased("sqrt")`, which is the one round-bound outlier:
+at icl3k it needs about 18 candidate rounds per token against 1.8 for facility location, so it reads
+as many bytes as the PyTorch loop while running at 42% of peak. Its per-round cost is the same as the
+other functions; the bound just goes stale much faster for a concave gain whose increments shrink
+slowly, so an admission invalidates most of the cache and each round only re-establishes a handful
+of exact gains. Fixing it needs a tighter cheap bound, not a faster kernel.
 
 ### Correctness without determinism
 
