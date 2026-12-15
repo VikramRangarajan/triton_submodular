@@ -178,6 +178,22 @@ by fixed latency - reductions plus dependent shared-memory work - rather than by
 is why the reduction rewrite paid off, why the CTA sweep is flat until the reads dominate at
 n>=8192, and why the round-bound `FeatureBased` modes are given twice the SM count of CTAs.
 
+At n=10000 (icl10k), k=128, the bandwidth-bound modes are close to speed of light, measured from the
+in-kernel counters and the 597 GB/s peak:
+
+| function | ms | rounds/token | achieved | % of peak |
+|---|---|---|---|---|
+| FacilityLocation | 9.68 | 4.2 | 459 GB/s | **76.8%** |
+| MaxCoverage | 3.17 | 1.0 | 524 GB/s | **87.7%** |
+| FB.sigmoid | 29.19 | 14.0 | 440 GB/s | **73.7%** |
+| FB.sqrt | 118.56 | 59.6 | 439 GB/s | **73.5%** |
+| GraphCut | 2.31 | - | 349 GB/s | (not bandwidth-bound) |
+
+`FB.sqrt` moves its bytes at the same efficiency as the others - it simply needs 60 candidate rounds
+per token at this size, because a concave gain with slowly shrinking increments invalidates the lazy
+bound on every admission. That is the one remaining algorithmic gap, and it is a bound problem, not
+a bandwidth problem.
+
 ### Against optimised PyTorch and flash greedy
 
 `benchmarks/gpu_opt.py` is the strongest PyTorch baseline: the greedy step is compiled with
