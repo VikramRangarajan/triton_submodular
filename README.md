@@ -169,7 +169,7 @@ At n=1152, k=128:
 | function | round | barrier | rest |
 |---|---|---|---|
 | FacilityLocation (T=84) | 6.5 us | 1.8 | 4.4 |
-| FB.sqrt (T=168) | 7.2 us | 1.8 | 5.0 |
+| FB.sqrt (T=168, lazy schedule) | 7.2 us | 1.8 | 5.0 |
 | MaxCoverage (T=84) | 6.9 us | 1.8 | 4.4 |
 
 The barrier is about a quarter of a round. Per-round cost grows only slowly with the CTA count
@@ -194,6 +194,17 @@ per token at this size, because a concave gain with slowly shrinking increments 
 bound on every admission. That is the one remaining algorithmic gap, and it is a bound problem, not
 a bandwidth problem.
 
+### Sweep schedule for the sqrt gain
+
+Lazy greedy only pays when the bound is informative. For `FeatureBased("sqrt")` it is not: at
+n=10000 the kernel needs 60 candidate rounds per token against 4 for facility location, so it
+re-reads the whole matrix twice per token and the round overhead is a third of the time. A plain
+full sweep - every CTA scans its own rows, one grid barrier per token, one admission - reads the
+matrix exactly once per token, and like the init phase it streams near peak. Measured at k=128:
+vlm1152 1.61 ms against 3.14 ms lazy, icl3k 8.74 ms against 13.98 ms. Facility location,
+MaxCoverage and the sigmoid gain keep the lazy schedule (the sweep is 1.8-9x slower for them, since
+their bounds do work). `SUBMODULAR_SWEEP=0/1` overrides the choice.
+
 ### Against optimised PyTorch and flash greedy
 
 `benchmarks/gpu_opt.py` is the strongest PyTorch baseline: the greedy step is compiled with
@@ -206,34 +217,32 @@ Against the optimised PyTorch baseline (higher is better):
 
 | function | optimizer | vlm1152 k=128 | vlm1152 k=512 | icl3k k=128 | icl3k k=512 |
 |---|---|---|---|---|---|
-| FacilityLocation | lazy | 2.08x | 2.93x | 4.31x | 7.03x |
-| FacilityLocation | stochastic | 2.45x | 3.58x | 1.69x | 2.79x |
-| GraphCut | lazy | 3.64x | 4.35x | 9.96x | 12.07x |
-| GraphCut | stochastic | 3.52x | 4.81x | 3.91x | 6.87x |
-| FB.sqrt | lazy | **0.76x** | 1.01x | **0.64x** | **0.68x** |
-| FB.sqrt | stochastic | 1.89x | 2.68x | 1.05x | 1.59x |
-| FB.sigmoid | lazy | 1.42x | 2.04x | 1.93x | 4.01x |
-| FB.sigmoid | stochastic | 1.60x | 2.21x | 0.94x | 1.44x |
-| MaxCoverage | lazy | 2.61x | 3.15x | 7.77x | 9.23x |
-| MaxCoverage | stochastic | 1.99x | 2.88x | 1.34x | 2.03x |
+| FacilityLocation | lazy | 2.18x | 3.18x | 4.31x | 7.09x |
+| FacilityLocation | stochastic | 2.47x | 3.63x | 1.69x | 2.81x |
+| GraphCut | lazy | 3.66x | 4.37x | 10.04x | 12.18x |
+| GraphCut | stochastic | 3.57x | 4.89x | 3.99x | 6.96x |
+| FB.sqrt | lazy | 1.42x | 1.53x | 1.00x | 1.02x |
+| FB.sqrt | stochastic | 1.87x | 2.69x | 1.07x | 1.66x |
+| FB.sigmoid | lazy | 1.29x | 2.04x | 1.91x | 4.01x |
+| FB.sigmoid | stochastic | 1.61x | 2.22x | 0.97x | 1.44x |
+| MaxCoverage | lazy | 2.46x | 2.87x | 7.75x | 9.25x |
+| MaxCoverage | stochastic | 1.99x | 2.91x | 1.36x | 2.05x |
 
 Against `flash_greedy` (facility location, naive greedy):
 
 | dataset | k | CuteDSL | flash_greedy | speedup |
 |---|---|---|---|---|
-| vlm1152 | 128 | 1.18 ms | 2.26 ms | 1.91x |
-| vlm1152 | 512 | 3.37 ms | 4.70 ms | 1.40x |
-| icl3k | 128 | 2.07 ms | 4.85 ms | 2.35x |
-| icl3k | 512 | 5.14 ms | 9.82 ms | 1.91x |
+| vlm1152 | 128 | 1.13 ms | 2.26 ms | 2.01x |
+| vlm1152 | 512 | 3.11 ms | 4.70 ms | 1.51x |
+| icl3k | 128 | 2.07 ms | 4.85 ms | 2.34x |
+| icl3k | 512 | 5.11 ms | 9.56 ms | 1.87x |
 
-Deterministic `FeatureBased("sqrt")` is the one real loss: at icl3k it needs about 10 candidate
-rounds per token against 1.8 for facility location, so it reads as many bytes as the PyTorch loop.
-Its per-round cost matches the other functions; the bound just goes stale much faster for a concave
-gain whose increments shrink slowly, so an admission invalidates most of the cache and each round
-only re-establishes a handful of exact gains. It is already given twice the SM count of CTAs (which
-is why it is at 60% of peak rather than 42%), and fixing the rest needs a tighter cheap bound, not a
-faster kernel. Stochastic `FB.sigmoid` at icl3k k=128 (0.94x) is the only other sub-1.0 entry and is
-within run-to-run noise of parity.
+The last gap was deterministic `FeatureBased("sqrt")`, and it was closed by changing the schedule
+rather than the kernel: lazy bounds are useless for that gain (60 candidate rounds per token at
+n=10000 against 4 for facility location), so it now runs a plain full sweep - one grid barrier per
+token, each CTA scanning its own rows - which reads the matrix once per token instead of twice and
+streams at 65-89% of peak. Stochastic `FB.sigmoid` at icl3k k=128 (0.97x) is the only sub-1.0 entry
+left, which is parity within run-to-run noise.
 
 ### Correctness without determinism
 
