@@ -227,7 +227,7 @@ def _rec_best2(v1, i1, v2, i2, base1, base2, count, p1, q1, p2, q2, tidx, blk: i
 
 
 @cache
-def _build(m: int, w: int, blk: int, mode: int, thr: float):
+def _build(m: int, w: int, blk: int, mode: int, thr: float, sweep: bool = False):
     half = blk // 2
     NW = blk // 32
     pw = 1 << (w - 1).bit_length()
@@ -237,6 +237,7 @@ def _build(m: int, w: int, blk: int, mode: int, thr: float):
     imax = cutlass.Int32(2147483647)
     neg = cutlass.Float32(-1.0)
     PROF = os.environ.get("SUBMODULAR_PROFILE") == "1"
+    SWEEP = sweep
 
     @cute.jit
     def cap(v, room):
@@ -529,6 +530,8 @@ def _build(m: int, w: int, blk: int, mode: int, thr: float):
         if cutlass.Boolean(r0 <= v) & cutlass.Boolean(v < r0 + wa):
             if cutlass.Boolean(tidx == 0):
                 ub[v - r0] = big
+                if SWEEP:
+                    ui[v - r0] = imax
         cute.arch.sync_threads()
 
         nsel = cutlass.Int32(1)
@@ -537,6 +540,38 @@ def _build(m: int, w: int, blk: int, mode: int, thr: float):
         n_cand = cutlass.Int32(0)
         n_ref = cutlass.Int32(0)
         n_ru = cutlass.Int32(0)
+        while cutlass.Boolean(SWEEP) & cutlass.Boolean(mode != 1) & cutlass.Boolean(nsel < k):
+            rounds = rounds + cutlass.Int32(1)
+            il = cutlass.Int32(0)
+            while il < wa:
+                tot = gain_row(s, st, r0 + il, tidx, sm, half, m, blk, phs)
+                if cutlass.Boolean(tidx == 0):
+                    ub[il] = tot
+                    if cutlass.Boolean(ui[il] == imax):
+                        ub[il] = big
+                n_cand = n_cand + cutlass.Int32(1)
+                il += 1
+            cute.arch.sync_threads()
+            cv, ci, _, _ = tile_top2(ub, ui, r1, j1, r2, j2, tidx, half, pw, blk)
+            if cutlass.Boolean(tidx == 0):
+                g_a[bidx] = cv
+                t_a[bidx] = ci
+            cute.arch.sync_threads()
+            phase = _grid_sync(bar, phase, T, leader)
+            bv, bi = _rec_best(g_a, t_a, 0, T, r1, j1, tidx, blk, half, big, imax)
+            if cutlass.Boolean(tidx == 0):
+                if cutlass.Boolean(bidx == 0):
+                    sout[nsel] = bi
+                    gout[nsel] = bv
+            if cutlass.Boolean(bi < n):
+                step_state(st, s, bi, tidx, m, blk)
+                cute.arch.sync_threads()
+                refresh_phsum(st, phs, sm, tidx, half, m, blk)
+                if cutlass.Boolean(r0 <= bi) & cutlass.Boolean(bi < r0 + wa):
+                    if cutlass.Boolean(tidx == 0):
+                        ui[bi - r0] = imax
+            cute.arch.sync_threads()
+            nsel = nsel + cutlass.Int32(1)
         while cutlass.Boolean(mode == 1) & cutlass.Boolean(nsel < k):
             bg = big
             bi = imax
@@ -574,6 +609,7 @@ def _build(m: int, w: int, blk: int, mode: int, thr: float):
             cutlass.Boolean(mode != 1)
             & cutlass.Boolean(nsel < k)
             & cutlass.Boolean(rounds < 64 * k)
+            & cutlass.Boolean(not SWEEP)
         ):
             rounds = rounds + cutlass.Int32(1)
             rt0 = cute.arch.globaltimer_lo()
@@ -916,8 +952,8 @@ def _ctas(n, dev, m, mode: int = 0):
     return min(blocks * sms, n)
 
 
-def _workspace(n, m, k, dev, t, mode, thr):
-    key = (n, m, k, str(dev), mode, thr, t)
+def _workspace(n, m, k, dev, t, mode, thr, sweep):
+    key = (n, m, k, str(dev), mode, thr, t, sweep)
     bufs = _BUFS.get(key)
     if bufs is None:
         rec = max(t, BLOCK)
@@ -1001,14 +1037,19 @@ def maximize(function, budget: int, optimizer_type: str = "LazyGreedyTriton", **
     t = _ctas(n, dev, m, mode)
     w = (n + t - 1) // t
     t = (n + w - 1) // w
-    key, bufs = _workspace(n, m, budget, dev, t, mode, thr)
+    # The lazy bound is useless for the sqrt concave gain (it needs ~60 rounds per token at
+    # n=10000 against 4 for facility location), so a plain full sweep - one barrier per token -
+    # is faster there. Every other function keeps the lazy schedule.
+    sched = os.environ.get("SUBMODULAR_SWEEP", "auto")
+    SWEEP = (mode == 3) if sched == "auto" else sched == "1"
+    key, bufs = _workspace(n, m, budget, dev, t, mode, thr, SWEEP)
     if rs_host is not None:
         bufs[0].copy_(rs_host)
     s1 = s.reshape(-1)
     rec = max(t, BLOCK)
     fn = _FNS.get(key)
     if fn is None:
-        fn = cute.compile(_build(m, w, BLOCK, mode, thr), s1, *bufs, n, budget, t, rec)
+        fn = cute.compile(_build(m, w, BLOCK, mode, thr, SWEEP), s1, *bufs, n, budget, t, rec)
         _FNS[key] = fn
     if os.environ.get("SUBMODULAR_PROFILE") == "1":
         bufs[7][4 * rec :].zero_()
@@ -1041,6 +1082,11 @@ def maximize_stochastic(function, budget: int, **kwargs):
     t = _ctas(n, dev, m, mode)
     w = (n + t - 1) // t
     t = (n + w - 1) // w
+    # The lazy bound is useless for the sqrt concave gain (it needs ~60 rounds per token at
+    # n=10000 against 4 for facility location), so a plain full sweep - one barrier per token -
+    # is faster there. Every other function keeps the lazy schedule.
+    sched = os.environ.get("SUBMODULAR_SWEEP", "auto")
+    SWEEP = (mode == 3) if sched == "auto" else sched == "1"
     ssize = max(1, min(int((n / budget) * -log(epsilon)), n))
     nwarp = BLOCK // 32
     if int(os.environ.get("SUBMODULAR_T", "0")) == 0:
