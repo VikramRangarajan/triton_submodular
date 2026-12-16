@@ -964,8 +964,12 @@ def _ctas(n, dev, m, mode: int = 0):
     return min(blocks * sms, n)
 
 
-def _workspace(n, m, k, dev, t, mode, thr, sweep):
-    key = (n, m, k, str(dev), mode, thr, t, sweep)
+KERNEL_DTYPES: tuple[torch.dtype, ...] = (torch.float32,)
+"""Storage dtypes the fused kernel has been verified with."""
+
+
+def _workspace(n, m, k, dev, t, mode, thr, sweep, dtype=torch.float32):
+    key = (n, m, k, str(dev), mode, thr, t, sweep, dtype)
     bufs = _BUFS.get(key)
     if bufs is None:
         rec = max(t, BLOCK)
@@ -1044,9 +1048,9 @@ def maximize(function, budget: int, optimizer: object = None, **kwargs):
         return _fallback(function, budget, opt)
     mode, thr = _spec(function)
     s0 = function.data
-    if s0.dtype != torch.float32:
+    if s0.dtype not in KERNEL_DTYPES:
         raise TypeError(
-            f"the fused kernel supports float32 data, got {s0.dtype}; use the native backend"
+            f"the fused kernel supports {KERNEL_DTYPES}, got {s0.dtype}; use the native backend"
         )
     rs_host = None
     if mode == 1:
@@ -1065,7 +1069,7 @@ def maximize(function, budget: int, optimizer: object = None, **kwargs):
     # is faster there. Every other function keeps the lazy schedule.
     sched = os.environ.get("SUBMODULAR_SWEEP", "auto")
     SWEEP = (mode == 3) if sched == "auto" else sched == "1"
-    key, bufs = _workspace(n, m, budget, dev, t, mode, thr, SWEEP)
+    key, bufs = _workspace(n, m, budget, dev, t, mode, thr, SWEEP, s.dtype)
     if rs_host is not None:
         bufs[0].copy_(rs_host)
     s1 = s.reshape(-1)
@@ -1097,9 +1101,9 @@ def maximize_stochastic(function, budget: int, **kwargs):
     from math import log
 
     mode, thr = _spec(function)
-    if function.data.dtype != torch.float32:
+    if function.data.dtype not in KERNEL_DTYPES:
         raise TypeError(
-            f"the fused kernel supports float32 data, got {function.data.dtype}; "
+            f"the fused kernel supports {KERNEL_DTYPES}, got {function.data.dtype}; "
             "use the native backend"
         )
     epsilon = float(kwargs.get("epsilon", 0.1))
@@ -1178,7 +1182,7 @@ def supports(function, optimizer: object = None) -> bool:
     if torch.cuda.get_device_capability() != (8, 6):
         return False
     s = function.data
-    if s.dtype != torch.float32 or not s.is_contiguous():
+    if s.dtype not in KERNEL_DTYPES or not s.is_contiguous():
         return False
     if 4 * s.shape[1] > 46000:
         return False
