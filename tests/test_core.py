@@ -1,6 +1,8 @@
 """Core protocol, function and optimizer tests."""
 
 
+import math
+
 import pytest
 import torch
 
@@ -638,3 +640,38 @@ def test_sparse_facility_location_matches_dense() -> None:
         fn.evaluate(torch.tensor(picks)), dense.evaluate(torch.tensor(picks)), rtol=1e-4, atol=1e-4
     )
 
+
+
+def _small_functions() -> list:
+    s = _sim(10)
+    return [
+        FacilityLocation(s, metric=None),
+        MaxCoverage(_binary(10, 12), threshold=1.0),
+        FeatureBased(_feats(10, 6), "sqrt"),
+        FeatureBased(_feats(10, 6), "sigmoid"),
+        SaturatedCoverage(s, alpha=0.5, metric=None),
+        SetCover(_binary(10, 12)),
+        ProbabilisticSetCover(_binary(10, 12) * 0.5),
+        Mixture([FacilityLocation(s, metric=None), MaxCoverage(_binary(10, 12) * 0.5)]),
+        ConcaveOverModular(_feats(10, 6), "sqrt", group_sizes=[2, 4]),
+        FacilityLocationConditionalGain(s, private_idxs=torch.arange(2)),
+        FacilityLocationMutualInformation(s, private_idxs=torch.arange(2)),
+        GraphCutConditionalGain(s, private_idxs=torch.arange(2)),
+        GraphCutMutualInformation(s, query_idxs=torch.arange(2)),
+        LogDeterminant(s, lambda_val=1.0),
+        LogDeterminantConditionalGain(s, private_idxs=torch.arange(2), lambda_val=1.0),
+    ]
+
+
+@pytest.mark.parametrize("fn", _small_functions(), ids=lambda f: repr(f))
+def test_greedy_meets_approximation_guarantee(fn) -> None:
+    """Exact greedy is at least (1 - 1/e) of the true optimum on a tiny exhaustive instance."""
+    import itertools
+
+    k = 3
+    best = max(
+        float(fn.evaluate(torch.tensor(subset))) for subset in itertools.combinations(range(fn.n), k)
+    )
+    idx, _ = _exact(fn, k)
+    got = float(fn.evaluate(idx))
+    assert got >= (1 - 1 / math.e) * best - 1e-2, (got, best)

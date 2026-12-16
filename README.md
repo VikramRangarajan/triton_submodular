@@ -143,6 +143,8 @@ uv run ruff check src tests              # clean
 
 The suite checks gain/evaluate consistency for every function, exact matching against a
 ground-truth greedy, lazy-vs-exact equivalence, the stochastic `(1 - 1/e - eps)` guarantee, the
-streaming and knapsack contracts, dtype behaviour, input validation, and CUDA-graph capture. It
+streaming and knapsack contracts, dtype behaviour, input validation, and CUDA-graph capture. On
+tiny exhaustive instances it also checks that the exact greedy meets the `(1 - 1/e)`
+approximation guarantee against the true optimum computed by brute force. It
 also compares against the real `submodlib` and `apricot` implementations when they are installed
 (`tests/test_parity.py`).
