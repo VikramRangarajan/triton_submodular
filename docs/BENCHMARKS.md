@@ -39,3 +39,31 @@ Measured earlier on the same matrices (see the literature in `papers/`): the fus
 10.7-23.2x faster than MMTok's GPU selection loop, 35-76x faster than SCOPE's, 30-439x faster than
 submodlib's lazy greedy, 78-170x faster than apricot's, and 1.5-2.3x faster than the Flash Greedy
 reference CUDA kernel. The solvers themselves are catalogued in `papers/README.md`.
+
+## Every fused kernel mode
+
+vlm1152, k=128, one A40, `do_bench` 30 repeats. `native` is the compiled + CUDA-graph PyTorch
+backend, `fused` is the CuteDSL kernel; both return the same selection.
+
+| function | optimizer | native ms | fused ms | speedup |
+|---|---|---|---|---|
+| FacilityLocation | Greedy | 3.197 | 1.007 | 3.18x |
+| FacilityLocation | StochasticGreedy | 2.431 | 0.679 | 3.58x |
+| MaxCoverage | Greedy | 3.464 | 0.953 | 3.63x |
+| MaxCoverage | StochasticGreedy | 2.734 | 0.917 | 2.98x |
+| SaturatedCoverage | Greedy | 3.469 | 0.804 | 4.32x |
+| SaturatedCoverage | StochasticGreedy | 2.732 | 0.916 | 2.98x |
+| FB.sqrt | Greedy | 3.216 | 1.613 | 1.99x |
+| FB.sqrt | StochasticGreedy | 2.480 | 0.928 | 2.67x |
+| FB.sigmoid | Greedy | 3.229 | 1.617 | 2.00x |
+| FB.sigmoid | StochasticGreedy | 2.442 | 1.061 | 2.30x |
+| SetCover | Greedy | 3.470 | 0.965 | 3.60x |
+| SetCover | StochasticGreedy | 2.739 | 0.274 | 9.98x |
+| FL conditional gain | Greedy | 3.199 | 1.101 | 2.91x |
+| FL conditional gain | StochasticGreedy | 2.472 | 0.275 | 9.00x |
+| FL mutual information | Greedy | 3.199 | 1.058 | 3.02x |
+| FL mutual information | StochasticGreedy | 2.462 | 0.274 | 8.97x |
+
+The fused kernel wins in every mode, 2.0x to 10.0x. Sampling benefits most because a token only
+streams `ssize` rows, and the fused kernel does that with warp-per-row scans instead of the many
+small PyTorch kernels the native loop needs.

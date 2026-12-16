@@ -22,9 +22,13 @@ import data
 
 from triton_submodular import (
     FacilityLocation,
+    FacilityLocationConditionalGain,
+    FacilityLocationMutualInformation,
     FeatureBased,
     Greedy,
     MaxCoverage,
+    SaturatedCoverage,
+    SetCover,
     StochasticGreedy,
 )
 from triton_submodular.backends import cutedsl
@@ -33,8 +37,12 @@ from triton_submodular.backends.torch import TorchBackend
 CASES = {
     "FacilityLocation": lambda s: FacilityLocation(s, metric=None),
     "MaxCoverage": lambda s: MaxCoverage((s > 0.9).float(), threshold=1.0),
+    "SaturatedCoverage": lambda s: SaturatedCoverage(s, alpha=0.5, metric=None),
     "FB.sqrt": lambda s: FeatureBased(s, "sqrt"),
     "FB.sigmoid": lambda s: FeatureBased(s, "sigmoid"),
+    "SetCover": lambda s: SetCover((s > 0.9).float(), concept_weights=s.sum(0)),
+    "FL.condgain": lambda s: FacilityLocationConditionalGain(s, private_idxs=torch.arange(8)),
+    "FL.mutinfo": lambda s: FacilityLocationMutualInformation(s, private_idxs=torch.arange(8)),
 }
 
 
