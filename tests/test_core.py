@@ -670,7 +670,8 @@ def test_greedy_meets_approximation_guarantee(fn) -> None:
 
     k = 3
     best = max(
-        float(fn.evaluate(torch.tensor(subset))) for subset in itertools.combinations(range(fn.n), k)
+        float(fn.evaluate(torch.tensor(subset)))
+        for subset in itertools.combinations(range(fn.n), k)
     )
     idx, _ = _exact(fn, k)
     got = float(fn.evaluate(idx))
