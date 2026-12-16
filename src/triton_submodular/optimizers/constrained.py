@@ -104,11 +104,13 @@ class PartitionGreedy(GreedyOptimizer):
             caps = torch.as_tensor(self.caps, device=dev, dtype=torch.long)
             num_groups = caps.numel()
             if num_groups <= int(groups.max()):
-                raise ValueError(f"caps must have {int(groups.max()) + 1} entries, got {num_groups}")
+                need = int(groups.max()) + 1
+                raise ValueError(f"caps must have {need} entries, got {num_groups}")
         used = torch.zeros(num_groups, dtype=torch.long, device=dev)
         state = function.initial_state()
         out_idx = torch.full((budget,), -1, dtype=torch.long, device=dev)
         out_gain = torch.zeros(budget, device=dev, dtype=torch.float32)
+        one = torch.ones(1, dtype=torch.long, device=dev)
         for i in range(budget):
             g = function.gains(state)
             room = caps[groups] - used[groups]
@@ -119,7 +121,8 @@ class PartitionGreedy(GreedyOptimizer):
             out_gain[i] = torch.where(
                 ok, torch.index_select(masked, 0, v.reshape(1))[0], out_gain[i]
             )
-            used.scatter_add_(0, torch.index_select(groups, 0, v.reshape(1)), torch.where(ok, one, torch.zeros_like(one)))
+            picked = torch.where(ok, one, torch.zeros_like(one))
+            used.scatter_add_(0, torch.index_select(groups, 0, v.reshape(1)), picked)
             # an exhausted constraint cannot recover, so updating past it is harmless
             state = function.update(state, v)
         keep = out_idx >= 0
