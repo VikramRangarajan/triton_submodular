@@ -30,6 +30,10 @@ class GreedyOptimizer(Optimizer):
     capturable: ClassVar[bool] = False
     """whether :meth:`build` returns a loop a CUDA graph can capture."""
 
+    def can_capture(self) -> bool:
+        """Whether this configured optimizer's loop is CUDA-graph capturable."""
+        return self.capturable
+
     def config(self) -> tuple[object, ...]:
         """Hashable configuration, used to key captured graphs."""
         return (self.name,)
@@ -74,13 +78,37 @@ class Greedy(GreedyOptimizer):
     name = "Greedy"
     capturable = True
 
-    def __init__(self, tolerance: float = 0.0) -> None:
+    def __init__(
+        self,
+        tolerance: float = 0.0,
+        stop_if_zero_gain: bool = False,
+        stop_if_negative_gain: bool = False,
+    ) -> None:
         if not 0.0 <= tolerance < 1.0:
             raise ValueError(f"tolerance must be in [0, 1), got {tolerance}")
         self.tolerance = float(tolerance)
+        self.stop_if_zero_gain = bool(stop_if_zero_gain)
+        self.stop_if_negative_gain = bool(stop_if_negative_gain)
 
     def config(self) -> tuple[object, ...]:
-        return (self.name, self.tolerance)
+        return (
+            self.name,
+            self.tolerance,
+            self.stop_if_zero_gain,
+            self.stop_if_negative_gain,
+        )
+
+    def can_capture(self) -> bool:
+        # early stopping makes the number of iterations data dependent
+        return super().can_capture() and not (
+            self.stop_if_zero_gain or self.stop_if_negative_gain
+        )
+
+    def _should_stop(self, gain: Tensor) -> bool:
+        value = float(gain)
+        if self.stop_if_zero_gain and value <= 0.0:
+            return True
+        return self.stop_if_negative_gain and value < 0.0
 
     # ----------------------------------------------------------- static loop
     def build(self, function: SubmodularFunction, budget: int, gain: GainFn | None = None) -> RunFn:
@@ -121,9 +149,12 @@ class Greedy(GreedyOptimizer):
         if not function.bounds_valid:
             # a cached gain is not an upper bound, so lazy evaluation is not exact
             return self.build(function, budget, gain)()
-        if function.device.type == "cuda":
+        if function.device.type == "cuda" and not (
+            self.stop_if_zero_gain or self.stop_if_negative_gain
+        ):
             # the lazy heap decides on the host, which would stall the GPU on every pop;
             # on device the static loop is synchronisation-free (and CUDA-graph capturable).
+            # Early stopping is data dependent, so it keeps the host-driven loop.
             return self.build(function, budget, gain)()
         return self._lazy(function, budget, gain or function.gains)
 
@@ -144,6 +175,8 @@ class Greedy(GreedyOptimizer):
         state = function.initial_state()
         out_idx = torch.empty(budget, dtype=torch.long, device=dev)
         out_gain = torch.empty(budget, device=dev, dtype=torch.float32)
+        taken = 0
+        early = self.stop_if_zero_gain or self.stop_if_negative_gain
         vals = gain(state).detach().float().cpu().tolist()
         heap: list[tuple[float, int]] = [(-v, i) for i, v in enumerate(vals)]
         heapq.heapify(heap)
@@ -160,10 +193,13 @@ class Greedy(GreedyOptimizer):
                 if not (float(exact) < threshold):
                     break
                 heapq.heappush(heap, (-float(exact), v))
+            if early and self._should_stop(exact):
+                break
             out_idx[i] = v
             out_gain[i] = exact
+            taken = i + 1
             state = function.update(state, torch.tensor([v], device=dev))
-        return out_idx, out_gain
+        return out_idx[:taken], out_gain[:taken]
 
 
 @register_optimizer

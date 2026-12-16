@@ -69,7 +69,7 @@ class TorchBackend:
         if not isinstance(opt, GreedyOptimizer):
             return opt.maximize(function, budget)
         gain = self.compile_gains(function)
-        capturable = opt.capturable and self.do_graph and function.device.type == "cuda"
+        capturable = opt.can_capture() and self.do_graph and function.device.type == "cuda"
         if not capturable:
             return opt.run_eager(function, budget, gain)
         key: GraphKey = (int(function.data.data_ptr()), budget, opt.config())

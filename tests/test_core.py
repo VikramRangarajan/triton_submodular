@@ -740,3 +740,18 @@ def test_cutedsl_private_set_modes() -> None:
         a, _ = fn.maximize(K, Greedy(), backend=TorchBackend(compile=True, cudagraph=True))
         b, _ = fn.maximize(K, Greedy(), backend=CuteDSLBackend())
         assert a.tolist() == b.tolist(), repr(fn)
+
+
+def test_early_stopping() -> None:
+    x = torch.eye(4).repeat(2, 1)  # 8 rows, 4 concepts
+    fn = MaxCoverage(x, threshold=1.0)
+    idx, gains = fn.maximize(8, Greedy(stop_if_zero_gain=True))
+    assert idx.numel() == 4  # once every concept is covered the gain is zero
+    assert gains.numel() == 4
+    full, _ = fn.maximize(8, Greedy())
+    assert full.numel() == 8
+    assert not Greedy(stop_if_zero_gain=True).can_capture()
+    assert Greedy().can_capture()
+    ld = LogDeterminant(_sim(8), lambda_val=1.0)
+    idx2, _ = ld.maximize(8, Greedy(stop_if_negative_gain=True))
+    assert idx2.numel() >= 1
