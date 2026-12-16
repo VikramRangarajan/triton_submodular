@@ -258,6 +258,25 @@ token, each CTA scanning its own rows - which reads the matrix once per token in
 streams at 65-89% of peak. Stochastic `FB.sigmoid` at icl3k k=128 (0.97x) is the only sub-1.0 entry
 left, which is parity within run-to-run noise.
 
+### Against the original GPU loops and the CPU libraries
+
+Same similarity matrices, milliseconds, k=128/512, on one A40 (24 CPU cores for the libraries).
+`MMTok (JIT)` and `SCOPE` are the verbatim GPU selection loops shipped by those two token-pruning
+papers; `submodlib` and `apricot` are the reference CPU libraries every submodular paper compares to.
+A dash means the run was past the time budget.
+
+| dataset | k | CuteDSL | MMTok (JIT) | SCOPE | submodlib lazy | submodlib naive | apricot lazy |
+|---|---|---|---|---|---|---|---|
+| vlm1152 | 128 | **0.97** | 10.41 | 34.17 | 47.56 | 965.21 | 76.43 |
+| vlm1152 | 512 | **3.00** | 41.23 | 137.04 | 90.49 | 8215.98 | 226.29 |
+| icl3k | 128 | **1.94** | 45.13 | 95.39 | 852.94 | 7895.60 | 330.51 |
+| icl3k | 512 | **5.00** | 180.45 | 381.21 | - | - | - |
+
+That is 10.7-23.2x over MMTok's GPU loop, 35-76x over SCOPE's, 30-439x over submodlib's lazy
+greedy, 78-170x over apricot, and roughly 1000-4000x over submodlib's naive greedy. Against the
+Flash Greedy reference CUDA kernel (the other real GPU solver) the speedups are in the table above,
+1.5-2.3x.
+
 ### Correctness without determinism
 
 Sequence equality is the wrong contract here: lazy greedy breaks ties differently from another
