@@ -189,3 +189,52 @@ class GraphCutMutualInformation(SubmodularFunction):
         if idxs.numel() == 0:
             return torch.zeros((), device=self.device, dtype=torch.float32)
         return self.relevance[idxs].sum()
+
+
+class FacilityLocationVariantMutualInformation(SubmodularFunction):
+    """``I(A; Q) = sum_{i in Q} max_{j in A} s_ij + eta sum_{i in A} max_{j in Q} s_ij`` (FL2MI).
+
+    Unlike the saturated FL mutual information this one never saturates: it is the plain
+    target-to-data coverage plus the data-to-query relevance of the selected rows. The state holds
+    the running max over the selected rows for every query element, so its size is the number of
+    query elements, not ``d``.
+    """
+
+    name = "FacilityLocationVariantMutualInformation"
+    monotone = True
+
+    def __init__(
+        self,
+        data: Tensor,
+        query_idxs: Tensor | None = None,
+        query_sijs: Tensor | None = None,
+        eta: float = 1.0,
+    ) -> None:
+        super().__init__(data)
+        if eta < 0:
+            raise ValueError(f"eta must be non-negative, got {eta}")
+        self.query_sijs = _private_matrix(data, query_idxs, query_sijs)
+        self.query_relevance: Tensor = self.query_sijs.max(1).values
+        self.eta = float(eta)
+
+    def initial_state(self) -> Tensor:
+        return torch.zeros(
+            self.query_sijs.shape[1], device=self.device, dtype=torch.float32
+        )
+
+    def gains(self, state: Tensor, idxs: Tensor | None = None) -> Tensor:
+        rows = self.query_sijs if idxs is None else self.query_sijs[idxs]
+        cover = torch.clamp(rows - state, min=0.0).sum(1)
+        rel = self.query_relevance if idxs is None else self.query_relevance[idxs]
+        return cover + self.eta * rel
+
+    def update(self, state: Tensor, idx: Tensor) -> Tensor:
+        row = torch.index_select(self.query_sijs, 0, idx.reshape(1))[0]
+        return torch.maximum(state, row)
+
+    def evaluate(self, idxs: Tensor) -> Tensor:
+        idxs = self.check_idxs(idxs)
+        if idxs.numel() == 0:
+            return torch.zeros((), device=self.device, dtype=torch.float32)
+        cover = self.query_sijs[idxs].amax(0).sum()
+        return cover + self.eta * self.query_relevance[idxs].sum()

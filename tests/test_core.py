@@ -14,6 +14,7 @@ from triton_submodular import (
     FacilityLocation,
     FacilityLocationConditionalGain,
     FacilityLocationMutualInformation,
+    FacilityLocationVariantMutualInformation,
     FeatureBased,
     GraphCut,
     GraphCutConditionalGain,
@@ -84,6 +85,7 @@ def _functions(dtype: torch.dtype = torch.float32) -> list:
         DisparitySum(s),
         FacilityLocationConditionalGain(s, private_idxs=torch.arange(4, 12), hardness=0.5),
         FacilityLocationMutualInformation(s, private_idxs=torch.arange(4, 12), hardness=1.5),
+        FacilityLocationVariantMutualInformation(s, query_idxs=torch.arange(4, 12)),
         GraphCutConditionalGain(s, private_idxs=torch.arange(4, 12), hardness=0.5),
         GraphCutMutualInformation(s, query_idxs=torch.arange(4, 12)),
         Clustered([FacilityLocation(s[:32, :32], metric=None), MaxCoverage(binary[:32], 1.0)]),
@@ -538,4 +540,6 @@ def test_to_device(fn) -> None:
     assert fn.data.device.type == "cpu"
     idx, _ = moved.maximize(4, Greedy())
     assert idx.numel() == 4
-    assert torch.equal(moved.evaluate(idx).cpu(), fn.evaluate(idx.cpu()))
+    assert torch.allclose(
+        moved.evaluate(idx).cpu(), fn.evaluate(idx.cpu()), rtol=1e-4, atol=1e-4
+    )

@@ -24,4 +24,7 @@ from .mutual_information import (
 )
 from .mutual_information import GraphCutConditionalGain as GraphCutConditionalGain
 from .mutual_information import GraphCutMutualInformation as GraphCutMutualInformation
+from .mutual_information import (
+    FacilityLocationVariantMutualInformation as FacilityLocationVariantMutualInformation,
+)
 from .redundancy import SumRedundancy as SumRedundancy
