@@ -54,3 +54,37 @@ The per-size speedup and speed-of-light curves are produced by
 `benchmarks/sweep.py --sizes ... --plot` (JSON plus a two-panel figure: speedup over the native
 backend, and % of peak). The n=8192 and n=10000 figures above come from the earlier
 `SUBMODULAR_STATS`-instrumented runs recorded in the README and `docs/BENCHMARKS.md`.
+
+## Measured sweep (Greedy, fused against the compiled native backend)
+
+| n | k | function | native ms | fused ms | speedup | % of peak |
+|---|---|---|---|---|---|---|
+| 256 | 32 | FacilityLocation | 0.521 | 0.268 | 1.94x | 3.0% |
+| 256 | 32 | MaxCoverage | 0.577 | 0.253 | 2.28x | 2.9% |
+| 256 | 32 | SaturatedCoverage | 0.588 | 0.285 | 2.07x | 2.7% |
+| 256 | 32 | FB.sqrt | 0.513 | 0.325 | 1.58x | 4.5% |
+| 256 | 32 | FB.sigmoid | 0.516 | 0.462 | 1.12x | 5.4% |
+| 256 | 32 | SetCover | 0.585 | 0.305 | 1.92x | 4.5% |
+| 256 | 32 | ProbabilisticSetCover | 0.550 | 0.401 | 1.37x | 5.3% |
+| 256 | 32 | FL.condgain | 0.518 | 0.307 | 1.69x | 4.7% |
+| 256 | 32 | FL.mutinfo | 0.535 | 0.311 | 1.72x | 4.6% |
+| 1024 | 128 | FacilityLocation | 2.944 | 0.802 | 3.67x | 19.0% |
+| 1024 | 128 | MaxCoverage | 3.246 | 0.794 | 4.09x | 18.3% |
+| 1024 | 128 | SaturatedCoverage | 3.274 | 0.823 | 3.98x | 18.3% |
+| 1024 | 128 | FB.sqrt | 3.050 | 1.734 | 1.76x | 52.3% |
+| 1024 | 128 | FB.sigmoid | 3.051 | 1.652 | 1.85x | 27.2% |
+| 1024 | 128 | SetCover | 3.415 | 1.006 | 3.39x | 25.6% |
+| 1024 | 128 | ProbabilisticSetCover | 3.129 | 2.977 | 1.05x | 32.9% |
+| 1024 | 128 | FL.condgain | 3.015 | 0.965 | 3.12x | 28.0% |
+| 1024 | 128 | FL.mutinfo | 3.037 | 0.967 | 3.14x | 26.6% |
+| 4096 | 512 | FacilityLocation | 65.750 | 4.564 | 14.41x | 55.7% |
+| 4096 | 512 | MaxCoverage | 68.622 | 4.359 | 15.74x | 56.4% |
+| 4096 | 512 | SaturatedCoverage | 69.128 | 4.533 | 15.25x | 56.4% |
+| 4096 | 512 | FB.sqrt | 66.501 | 60.776 | 1.09x | 94.9% |
+| 4096 | 512 | FB.sigmoid | 66.537 | 11.612 | 5.73x | 67.4% |
+| 4096 | 512 | SetCover | 69.193 | 6.641 | 10.42x | 68.9% |
+| 4096 | 512 | ProbabilisticSetCover | 66.214 | 59.994 | 1.10x | 79.0% |
+| 4096 | 512 | FL.condgain | 65.931 | 6.263 | 10.53x | 75.1% |
+| 4096 | 512 | FL.mutinfo | 65.909 | 6.258 | 10.53x | 73.0% |
+
+Figures: `docs/figures/sweep_greedy.png` (speedup and speed of light per function) and `docs/figures/sweep_stoch.png` for stochastic greedy.
