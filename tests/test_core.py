@@ -675,3 +675,35 @@ def test_greedy_meets_approximation_guarantee(fn) -> None:
     idx, _ = _exact(fn, k)
     got = float(fn.evaluate(idx))
     assert got >= (1 - 1 / math.e) * best - 1e-2, (got, best)
+
+
+def test_soft_topk_is_differentiable() -> None:
+    from triton_submodular.differentiable import soft_greedy_weights, soft_topk
+
+    scores = torch.tensor([0.1, 0.9, 0.5, 0.3], requires_grad=True)
+    w = soft_topk(scores, 2, temperature=0.1)
+    assert w.shape == (2, 4)
+    assert torch.allclose(w.sum(), torch.tensor(2.0), atol=1e-5)
+    assert torch.allclose(w.sum(0), torch.clamp(w.sum(0), max=1.0), atol=1e-5)
+    w.sum().backward()
+    assert scores.grad is not None and scores.grad.abs().sum() > 0
+    with pytest.raises(ValueError):
+        soft_topk(torch.rand(3, 3), 1)
+    with pytest.raises(ValueError):
+        soft_topk(scores, 5)
+    with pytest.raises(ValueError):
+        soft_topk(scores, 1, temperature=0.0)
+    fn = FacilityLocation(_sim(), metric=None)
+    gw = soft_greedy_weights(fn, 4, temperature=0.5)
+    assert gw.shape == (4, fn.n)
+    assert torch.allclose(gw.sum(1), torch.ones(4), atol=1e-5)
+    with pytest.raises(TypeError):
+        soft_greedy_weights(object(), 2)  # type: ignore[arg-type]
+
+def test_soft_topk_sharpens_with_temperature() -> None:
+    from triton_submodular.differentiable import soft_topk
+
+    scores = torch.tensor([0.0, 5.0, 1.0])
+    sharp = soft_topk(scores, 1, temperature=0.01)[0]
+    assert int(torch.argmax(sharp)) == 1
+    assert float(sharp[1]) > 0.99

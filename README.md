@@ -87,6 +87,20 @@ fn = CustomFunction(
 )
 ```
 
+### Differentiable selection
+
+Submodular selection is discrete, but the scores are differentiable, so a subset can be trained
+end to end. `soft_topk` turns a score vector into soft selection weights and
+`soft_greedy_weights` does the same for a function's greedy marginal gains (straight-through):
+
+```python
+from triton_submodular.differentiable import soft_greedy_weights, soft_topk
+
+weights = soft_topk(fn.gains(state), k=8, temperature=0.5)   # (8, n), differentiable
+weights = soft_greedy_weights(fn, budget=8, temperature=0.5)
+loss = -(weights.sum(0) * downstream_scores).sum()          # backprops into fn.data
+```
+
 ## Functions
 
 | function | objective |
