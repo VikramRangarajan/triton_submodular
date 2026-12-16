@@ -1,67 +1,41 @@
+"""Maximum coverage: ``f(S) = sum_j min(sum_{i in S} x_ij, threshold)``."""
+
+from __future__ import annotations
+
 import torch
-import triton
-import triton.language as tl
 
-from .base import BaseFunction
-
-
-@triton.jit
-def _calculate_gains_triton(
-    data_ptr,
-    idxs,
-    idx_mask,
-    current_values,
-    max_values,
-    n: tl.constexpr,
-    d: tl.constexpr,
-    BLOCK_N: tl.constexpr,
-    BLOCK_D: tl.constexpr,
-    N_IDX,
-    threshold: tl.constexpr,
-):
-    gains = tl.zeros([N_IDX], dtype=data_ptr.dtype.element_ty)
-    d_range = tl.arange(0, BLOCK_D)
-    for d_off in range(0, d, BLOCK_D):
-        d_idx = d_range + d_off
-        d_mask = d_idx < d
-        data_block = tl.load(
-            data_ptr + idxs[:, None] * d + d_idx[None, :],
-            mask=idx_mask[:, None] & d_mask[None, :],
-            other=0.0,
-        )
-        cur_vals_block = tl.load(current_values + d_idx, mask=d_mask, other=0.0)
-        gains += tl.sum(tl.minimum(data_block, threshold - cur_vals_block), axis=1)
-    return gains
+from ..core.function import SubmodularFunction
+from ..core.types import Tensor
 
 
-@triton.jit
-def _update_gains_triton(
-    best_vec,
-    current_values,
-    max_values,
-    n: tl.constexpr,
-    d: tl.constexpr,
-    BLOCK_N: tl.constexpr,
-    BLOCK_D: tl.constexpr,
-    threshold: tl.constexpr,
-):
-    d_range = tl.arange(0, BLOCK_D)
-    for d_off in range(0, d, BLOCK_D):
-        d_idx = d_range + d_off
-        d_mask = d_idx < d
-        data_block = tl.load(best_vec + d_idx, mask=d_mask)
-        cur_vals_block = tl.load(current_values + d_idx, mask=d_mask)
-        new_max_sims_block = tl.minimum(cur_vals_block + data_block, threshold)
-        tl.store(current_values + d_idx, new_max_sims_block, mask=d_mask)
+class MaxCoverage(SubmodularFunction):
+    """Coverage of ``d`` elements by ``n`` sets, with a per-element cap of ``threshold``.
 
+    ``data`` is an ``(n, d)`` non-negative incidence matrix. ``threshold=1`` is the classic
+    maximum coverage objective (each element counts once).
+    """
 
-class MaxCoverage(BaseFunction):
-    def __init__(self, data: torch.Tensor, threshold: float = 1.0):
-        super().__init__(data, _calculate_gains_triton, _update_gains_triton)
-        self.threshold = threshold
+    name = "MaxCoverage"
+    monotone = True
 
-    def evaluate(self, idxs=None) -> torch.Tensor:
-        if idxs is None:
-            idxs = slice(None)
-        one = torch.ones((), dtype=self.data.dtype, device=self.data.device)
-        return torch.minimum(self.data[idxs].sum(0), one).sum()
+    def __init__(self, data: Tensor, threshold: float = 1.0) -> None:
+        super().__init__(data)
+        if threshold <= 0:
+            raise ValueError(f"threshold must be positive, got {threshold}")
+        self.threshold = float(threshold)
+
+    def initial_state(self) -> Tensor:
+        return torch.zeros(self.d, device=self.device, dtype=torch.float32)
+
+    def gains(self, state: Tensor, idxs: Tensor | None = None) -> Tensor:
+        rows = self.data if idxs is None else self.data[idxs]
+        return torch.minimum(rows, self.threshold - state).sum(1)
+
+    def update(self, state: Tensor, idx: Tensor) -> Tensor:
+        return torch.minimum(state + self.row(idx), torch.full_like(state, self.threshold))
+
+    def evaluate(self, idxs: Tensor) -> Tensor:
+        idxs = self.check_idxs(idxs)
+        if idxs.numel() == 0:
+            return torch.zeros((), device=self.device, dtype=torch.float32)
+        return torch.minimum(self.data[idxs].sum(0), torch.tensor(self.threshold, device=self.device)).sum()

@@ -1,67 +1,45 @@
+"""Graph cut: ``f(S) = sum_{i in S, j in V} s_ij - sum_{i, j in S} s_ij``."""
+
+from __future__ import annotations
+
 from typing import Literal
 
 import torch
-import triton
-import triton.language as tl
 
-from .base import BaseGraphFunction
-
-
-@triton.jit
-def _calculate_gains_triton(
-    sim_matrix_ptr,
-    idxs,
-    idx_mask,
-    current_values,
-    row_sums,
-    n: tl.constexpr,
-    d: tl.constexpr,
-    BLOCK_N: tl.constexpr,
-    BLOCK_D: tl.constexpr,
-    N_IDX,
-    threshold: tl.constexpr,
-):
-    row_sums_block = tl.load(row_sums + idxs, mask=idx_mask, other=0.0)
-    cur_vals_block = tl.load(current_values + idxs, mask=idx_mask, other=0.0)
-    gains = row_sums_block - cur_vals_block
-    return gains
+from ..core.function import SubmodularFunction
+from ..core.types import Tensor
+from .facility_location import similarity_matrix
 
 
-@triton.jit
-def _update_gains_triton(
-    best_vec,
-    current_values,
-    row_sums,
-    n: tl.constexpr,
-    d: tl.constexpr,
-    BLOCK_N: tl.constexpr,
-    BLOCK_D: tl.constexpr,
-    threshold: tl.constexpr,
-):
-    d_range = tl.arange(0, BLOCK_D)
-    for d_off in range(0, d, BLOCK_D):
-        d_idx = d_range + d_off
-        d_mask = d_idx < d
-        data_block = tl.load(best_vec + d_idx, mask=d_mask)
-        cur_vals_block = tl.load(current_values + d_idx, mask=d_mask)
-        new_vals_block = cur_vals_block + data_block * 2.0
-        tl.store(current_values + d_idx, new_vals_block, mask=d_mask)
+class GraphCut(SubmodularFunction):
+    """Graph cut on a similarity matrix (``metric`` computes it from features first)."""
 
+    name = "GraphCut"
+    monotone = False
 
-class GraphCut(BaseGraphFunction):
     def __init__(
-        self,
-        data: torch.Tensor,
-        metric: Literal["submodlib", "apricot"] | None = "submodlib",
-    ):
-        super().__init__(data, _calculate_gains_triton, _update_gains_triton, metric)
+        self, data: Tensor, metric: Literal["submodlib", "apricot"] | None = "submodlib"
+    ) -> None:
+        if metric is not None:
+            data = similarity_matrix(data, metric)
+        super().__init__(data)
+        self.row_sum: Tensor = data.sum(1)
+        self.diag: Tensor = data.diag().clone()
 
-    def initial_buffers(self):
-        current_values = self.data.diag()
-        row_sums = self.data.sum(dim=1)
-        return current_values, row_sums
+    def initial_state(self) -> Tensor:
+        return self.diag.clone().float()
 
-    def evaluate(self, idxs=None) -> torch.Tensor:
-        if idxs is None:
-            idxs = slice(None)
-        return self.data[idxs].sum() - self.data[idxs][:, idxs].sum()
+    def gains(self, state: Tensor, idxs: Tensor | None = None) -> Tensor:
+        rs = self.row_sum if idxs is None else self.row_sum[idxs]
+        st = state if idxs is None else state[idxs]
+        return rs - st
+
+    def update(self, state: Tensor, idx: Tensor) -> Tensor:
+        return state + 2.0 * self.row(idx)
+
+    def evaluate(self, idxs: Tensor) -> Tensor:
+        idxs = self.check_idxs(idxs)
+        if idxs.numel() == 0:
+            return torch.zeros((), device=self.device, dtype=torch.float32)
+        sub = self.data[idxs]
+        return sub.sum() - sub[:, idxs].sum()
