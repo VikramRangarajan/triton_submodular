@@ -136,6 +136,14 @@ loss = -(weights.sum(0) * downstream_scores).sum()          # backprops into fn.
 | `CostSensitiveGreedy` | knapsack budget with the gain/cost rule |
 | `PartitionGreedy` | partition matroid (per-group caps) |
 
+## Literature
+
+`papers/` collects the published GPU-accelerated submodular solvers and the parallel/distributed
+CPU algorithms around them, with an index in `papers/README.md` - Flash Greedy, the GPU exemplar
+clustering of Honysz et al., IO-aware fused kernels (FlashAttention, FLASH-MAXSIM, TileMaxSim,
+Flash-KMeans), GPU selection loops inside MMTok / SCOPE / FLoC / Selective Annotation / H2O, GPU
+influence maximization, and the adaptive-rounds and distributed-memory theory.
+
 ## Design
 
 - **Functions are stateless descriptions**: they hold the data and parameters and expose
