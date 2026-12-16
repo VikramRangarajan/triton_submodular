@@ -755,3 +755,59 @@ def test_early_stopping() -> None:
     ld = LogDeterminant(_sim(8), lambda_val=1.0)
     idx2, _ = ld.maximize(8, Greedy(stop_if_negative_gain=True))
     assert idx2.numel() >= 1
+
+
+def test_remaining_error_branches() -> None:
+    s = _sim()
+    empty = torch.empty(0, dtype=torch.long)
+    with pytest.raises(ValueError):
+        SetCoverConditionalGain(_binary(), private_idxs=empty)
+    with pytest.raises(ValueError):
+        SetCoverMutualInformation(_binary(), query_idxs=empty)
+    with pytest.raises(ValueError):
+        ProbabilisticSetCoverConditionalGain(_binary() * 0.5, private_idxs=empty)
+    with pytest.raises(ValueError):
+        ProbabilisticSetCoverMutualInformation(_binary() * 0.5, query_idxs=empty)
+    with pytest.raises(ValueError):
+        DisparityMin(torch.rand(4, 8))
+    dm = DisparityMin(s)
+    with pytest.raises(RuntimeError):
+        _ = dm.budget
+    with pytest.raises(ValueError):
+        dm.prepare(0)
+    with pytest.raises(ValueError):
+        LogDeterminant(torch.rand(4, 8))
+    with pytest.raises(ValueError):
+        LogDeterminant(s, lambda_val=-1.0)
+    with pytest.raises(ValueError):
+        LogDeterminant(s).prepare(0)
+    mix = Mixture([FacilityLocation(s, metric=None)])
+    assert mix.sizes == [mix.functions[0].initial_state().numel()]
+    clus = Clustered([FacilityLocation(s, metric=None)])
+    assert clus.state_sizes == [clus.functions[0].initial_state().numel()]
+
+
+def test_log_determinant_error_branches() -> None:
+    s = _sim()
+    ld = LogDeterminant(s, lambda_val=1.0)
+    with pytest.raises(RuntimeError):
+        _ = ld.initial_state()
+    with pytest.raises(ValueError):
+        LogDeterminantConditionalGain(s, private_idxs=torch.empty(0, dtype=torch.long))
+    with pytest.raises(ValueError):
+        LogDeterminantConditionalGain(s, private_idxs=torch.arange(s.shape[0]))
+    cg = LogDeterminantConditionalGain(s, private_idxs=torch.arange(2), lambda_val=1.0)
+    with pytest.raises(ValueError):
+        cg.prepare(s.shape[0])
+    # a dependent selection makes the determinant singular
+    assert torch.isneginf(cg.evaluate(torch.arange(s.shape[0])))
+
+
+def test_private_matrix_validation() -> None:
+    s = _sim()
+    with pytest.raises(ValueError):
+        FacilityLocationMutualInformation(s)
+    with pytest.raises(ValueError):
+        FacilityLocationMutualInformation(s, private_idxs=torch.empty(0, dtype=torch.long))
+    with pytest.raises(ValueError):
+        FacilityLocationMutualInformation(s, private_sijs=torch.rand(4, 4))

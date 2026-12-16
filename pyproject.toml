@@ -89,6 +89,7 @@ show_missing = true
 skip_covered = true
 exclude_lines = [
     "pragma: no cover",
+    "^\\s*\\.\\.\\.\\s*$",
     "if TYPE_CHECKING:",
     "raise NotImplementedError",
     "@abstractmethod",
