@@ -12,7 +12,11 @@ from triton_submodular import (
     LazyGreedy,
     MaxCoverage,
     NaiveGreedy,
+    ProbabilisticSetCover,
+    SaturatedCoverage,
+    SetCover,
     StochasticGreedy,
+    SumRedundancy,
 )
 from triton_submodular.backends.torch import TorchBackend
 from triton_submodular.optimizers.base import OPTIMIZERS, get_optimizer
@@ -43,6 +47,10 @@ def _functions() -> list:
         MaxCoverage(_binary(), threshold=1.0),
         FeatureBased(_feats(), "sqrt"),
         FeatureBased(_feats(), "sigmoid"),
+        SaturatedCoverage(s, alpha=0.5, metric=None),
+        SumRedundancy(s),
+        SetCover(_binary()),
+        ProbabilisticSetCover(_binary() * 0.5, concept_weights=torch.rand(48)),
     ]
 
 

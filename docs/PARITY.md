@@ -33,20 +33,31 @@ NaiveGreedy, LazyGreedy, ApproximateLazyGreedy, StochasticGreedy, SampleGreedy, 
 (`RandomGreedy`), ModularGreedy, TwoStageGreedy, SieveGreedy, BidirectionalGreedy, GreeDi,
 PriorityQueue (helper), BaseOptimizer.
 
-### What neither library has (candidates, to research and prioritise)
-- **GPU execution** of the greedy family (this repo's CuteDSL backend, flash greedy).
-- **Token/visual-token selection workloads** (MMTok, SCOPE, FLoC) - the reason this repo exists.
-- **Dtype flexibility** (fp16/bf16 similarity matrices); apricot patches float32 and submodlib is
-  double/float32 C++.
-- **KV-cache / streaming attention selection** (H2O formulates eviction as dynamic submodular).
-- **Differentiable / end-to-end submodular layers** for training-time use.
-- **Batched selection** over many small matrices (one launch for a batch), which is what inference
-  pipelines actually call.
-- **CRAIG/GLISTER-style gradient-based subset selection** for training data (used in real ML code).
+### What neither library has (general features, no application code)
 
-The "practical uses" list (data subset selection, active learning, token pruning, ICL example
-selection, KV cache, summarization, sensor placement, influence maximization) is being collected in
-`papers/README.md` with the PDFs.
+This repository stays a general submodular solver library - no token pruning, no KV cache, no
+model-specific code. The features below are ones real users of submodular optimization keep
+reimplementing, so they belong in the library:
+
+- **GPU execution** of the greedy family with fused kernels (CuteDSL), instead of CPU-only solvers.
+- **Multi-dtype support** (fp32/fp16/bf16) for the data matrix, with fp32 accumulation.
+- **Batched selection**: many small matrices in one call, which is how the solver is used in a loop.
+- **Constraint generality**: knapsack / cost-sensitive budgets, partition matroids, sparsity
+  constraints, must-include / must-exclude and group constraints on the ground set.
+- **Streaming** with an explicit memory budget for data that does not fit in memory.
+- **Sparse similarity matrices** (CSR) as first-class input.
+- **Differentiable selection**: gains usable inside autograd so subset selection can be trained
+  end-to-end (soft/relaxed top-k, straight-through), which neither library offers.
+- **Minimization**: submodular minimization (SFM) in addition to maximization.
+- **Distributed execution** (multi-GPU / multi-process) with the approximation guarantees of the
+  parallel literature (GreeDi, RandGreedi, DASH, GreedyML).
+- **A proper test/benchmark rig**: ground-truth greedy references, approximation-guarantee checks,
+  and a benchmark suite that compares against the reference libraries.
+- **Reproducibility**: explicit seeds everywhere, deterministic tie-breaking, and documented
+  complexity per (function, optimizer).
+
+Practical uses are surveyed in `papers/README.md` (with PDFs) but are not implemented here: the
+library only provides the general solvers those applications build on.
 
 ## Target API (draft)
 

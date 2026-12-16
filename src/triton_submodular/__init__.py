@@ -1,11 +1,14 @@
 from .core.function import SubmodularFunction as SubmodularFunction
 from .core.types import ACC_DTYPE as ACC_DTYPE
-
-# ruff: noqa: E402
+from .core.types import SUPPORTED_DTYPES as SUPPORTED_DTYPES
 from .functions import FacilityLocation as FacilityLocation
 from .functions import FeatureBased as FeatureBased
 from .functions import GraphCut as GraphCut
 from .functions import MaxCoverage as MaxCoverage
+from .functions import ProbabilisticSetCover as ProbabilisticSetCover
+from .functions import SaturatedCoverage as SaturatedCoverage
+from .functions import SetCover as SetCover
+from .functions import SumRedundancy as SumRedundancy
 from .optimizers import LazyGreedy as LazyGreedy
 from .optimizers import NaiveGreedy as NaiveGreedy
 from .optimizers import StochasticGreedy as StochasticGreedy
