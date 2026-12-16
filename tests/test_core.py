@@ -1,6 +1,5 @@
 """Core protocol, function and optimizer tests."""
 
-import math
 
 import pytest
 import torch

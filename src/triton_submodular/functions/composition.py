@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Callable, Sequence
+from collections.abc import Callable, Sequence
 
 import torch
 
@@ -60,7 +60,8 @@ class Mixture(SubmodularFunction):
 
     def gains(self, state: Tensor, idxs: Tensor | None = None) -> Tensor:
         total: Tensor | None = None
-        for f, w, st in zip(self.functions, self.weights, torch.split(state, self._sizes)):
+        parts = torch.split(state, self._sizes)
+        for f, w, st in zip(self.functions, self.weights, parts, strict=False):
             g = f.gains(st, idxs) * w
             total = g if total is None else total + g
         assert total is not None
@@ -68,10 +69,13 @@ class Mixture(SubmodularFunction):
 
     def update(self, state: Tensor, idx: Tensor) -> Tensor:
         parts = torch.split(state, self._sizes)
-        return torch.cat([f.update(st, idx) for f, st in zip(self.functions, parts)])
+        return torch.cat([f.update(st, idx) for f, st in zip(self.functions, parts, strict=False)])
 
     def evaluate(self, idxs: Tensor) -> Tensor:
-        return sum(w * f.evaluate(idxs) for f, w in zip(self.functions, self.weights))
+        total = torch.zeros((), device=self.device, dtype=torch.float32)
+        for f, w in zip(self.functions, self.weights, strict=False):
+            total = total + w * f.evaluate(idxs)
+        return total
 
 
 class ConcaveOverModular(SubmodularFunction):

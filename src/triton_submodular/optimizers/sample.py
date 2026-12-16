@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import torch
 
+from ..core.backend import Backend
 from ..core.function import SubmodularFunction
 from ..core.types import Tensor
 from .base import register_optimizer
@@ -44,7 +45,7 @@ class RandomGreedy(GreedyOptimizer):
         self,
         function: SubmodularFunction,
         budget: int,
-        backend: object | None = None,
+        backend: Backend | None = None,
     ) -> tuple[Tensor, Tensor]:
         if budget <= 0 or budget > function.n:
             raise ValueError(f"budget must be in [1, {function.n}], got {budget}")
@@ -70,7 +71,7 @@ class ModularGreedy(GreedyOptimizer):
         self,
         function: SubmodularFunction,
         budget: int,
-        backend: object | None = None,
+        backend: Backend | None = None,
     ) -> tuple[Tensor, Tensor]:
         if budget <= 0 or budget > function.n:
             raise ValueError(f"budget must be in [1, {function.n}], got {budget}")
@@ -111,7 +112,7 @@ class SampleGreedy(GreedyOptimizer):
         self,
         function: SubmodularFunction,
         budget: int,
-        backend: object | None = None,
+        backend: Backend | None = None,
     ) -> tuple[Tensor, Tensor]:
         if budget <= 0 or budget > function.n:
             raise ValueError(f"budget must be in [1, {function.n}], got {budget}")

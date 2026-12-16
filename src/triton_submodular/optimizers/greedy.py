@@ -10,15 +10,16 @@ from __future__ import annotations
 
 import heapq
 import math
-from typing import Callable, ClassVar
+from collections.abc import Callable
+from typing import ClassVar
 
 import torch
 
+from ..core.backend import Backend, GainFn
 from ..core.function import SubmodularFunction
 from ..core.types import Tensor
 from .base import Optimizer, register_optimizer
 
-GainFn = Callable[..., Tensor]
 RunFn = Callable[[], tuple[Tensor, Tensor]]
 _NEG_INF = float("-inf")
 
@@ -37,14 +38,14 @@ class GreedyOptimizer(Optimizer):
         self,
         function: SubmodularFunction,
         budget: int,
-        backend: object | None = None,
+        backend: Backend | None = None,
     ) -> tuple[Tensor, Tensor]:
         if budget <= 0:
             raise ValueError(f"budget must be positive, got {budget}")
         if budget > function.n:
             raise ValueError(f"budget {budget} exceeds the number of rows {function.n}")
         if backend is not None:
-            return backend.run(function, self, budget)  # type: ignore[attr-defined]
+            return backend.run(function, self, budget)
         return self.build(function, budget)()
 
     def build(self, function: SubmodularFunction, budget: int, gain: GainFn | None = None) -> RunFn:
@@ -121,10 +122,10 @@ class Greedy(GreedyOptimizer):
         self,
         function: SubmodularFunction,
         budget: int,
-        backend: object | None = None,
+        backend: Backend | None = None,
     ) -> tuple[Tensor, Tensor]:
         if backend is not None:
-            return backend.run(function, self, budget)  # type: ignore[attr-defined]
+            return backend.run(function, self, budget)
         return self.run_eager(function, budget)
 
     def _lazy(

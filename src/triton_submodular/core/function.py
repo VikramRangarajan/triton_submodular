@@ -29,7 +29,7 @@ class SubmodularFunction(ABC):
     #: short registry name, e.g. ``"FacilityLocation"``
     name: ClassVar[str] = "SubmodularFunction"
     #: whether the objective is monotone non-decreasing (lets optimizers drop bounds)
-    monotone: ClassVar[bool] = True
+    monotone: bool = True
 
     def __init__(self, data: Tensor) -> None:
         check_matrix(data)

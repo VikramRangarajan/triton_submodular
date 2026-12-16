@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Callable, Literal
+from collections.abc import Callable
+from typing import Literal
 
 import torch
 
@@ -33,7 +34,9 @@ class FeatureBased(SubmodularFunction):
     name = "FeatureBased"
     monotone = True
 
-    def __init__(self, data: Tensor, concave: ConcaveName | Callable[[Tensor], Tensor] = "sqrt") -> None:
+    def __init__(
+        self, data: Tensor, concave: ConcaveName | Callable[[Tensor], Tensor] = "sqrt"
+    ) -> None:
         super().__init__(data)
         self.concave = concave
         self.phi = _make_phi(concave)

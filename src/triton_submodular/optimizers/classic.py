@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import torch
 
+from ..core.backend import Backend
 from ..core.function import SubmodularFunction
 from ..core.types import Tensor
 from .base import register_optimizer
@@ -34,7 +35,7 @@ class GreeDi(GreedyOptimizer):
         self,
         function: SubmodularFunction,
         budget: int,
-        backend: object | None = None,
+        backend: Backend | None = None,
     ) -> tuple[Tensor, Tensor]:
         if budget <= 0 or budget > function.n:
             raise ValueError(f"budget must be in [1, {function.n}], got {budget}")
@@ -75,7 +76,7 @@ class BidirectionalGreedy(GreedyOptimizer):
         self,
         function: SubmodularFunction,
         budget: int,
-        backend: object | None = None,
+        backend: Backend | None = None,
     ) -> tuple[Tensor, Tensor]:
         # Double greedy has no cardinality parameter; ``budget`` only caps the returned prefix.
         if budget <= 0 or budget > function.n:
@@ -90,7 +91,6 @@ class BidirectionalGreedy(GreedyOptimizer):
         fy = function.evaluate(torch.arange(function.n, device=dev))
         gains = torch.empty(min(budget, function.n), device=dev)
         for e in range(function.n):
-            e_t = torch.tensor([e], device=dev)
             ex = torch.tensor([*x, e], dtype=torch.long, device=dev)
             fx_e = function.evaluate(ex)
             a = fx_e - fx

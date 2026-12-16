@@ -10,6 +10,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import ClassVar
 
+from ..core.backend import Backend
 from ..core.function import SubmodularFunction
 from ..core.types import Tensor
 
@@ -24,7 +25,7 @@ class Optimizer(ABC):
         self,
         function: SubmodularFunction,
         budget: int,
-        backend: object | None = None,
+        backend: Backend | None = None,
     ) -> tuple[Tensor, Tensor]:
         """Select ``budget`` rows, returning ``(indices, gains)`` in selection order."""
 
