@@ -512,6 +512,14 @@ uvx prek run --all-files
 
 `ruff format`, `ruff check` and `ty check` are all mandatory and run on every commit.
 
+## Literature
+
+`papers/` collects the PDFs and an index of the published GPU-accelerated submodular solvers and
+the parallel/distributed CPU algorithms around them - Flash Greedy itself, the GPU exemplar
+clustering work of Honysz et al., IO-aware fused kernels (FlashAttention, FLASH-MAXSIM,
+TileMaxSim, Flash-KMeans), the GPU selection loops inside MMTok/SCOPE/FLoC/Selective
+Annotation/H2O, and the adaptive-rounds and distributed-memory theory. See `papers/README.md`.
+
 ## Roadmap
 - [x] Benchmarks and optimizations
 - [ ] Add more submodular functions
