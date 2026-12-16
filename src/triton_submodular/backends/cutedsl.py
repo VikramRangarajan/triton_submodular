@@ -255,6 +255,27 @@ def _build(m: int, w: int, blk: int, mode: int, thr: float, sweep: bool = False)
         return out
 
     @cute.jit
+    def vmax(a, b):
+        out = a
+        if cutlass.Boolean(b > a):
+            out = b.to(cutlass.Float32)
+        return out
+
+    @cute.jit
+    def vmin(a, b):
+        out = a
+        if cutlass.Boolean(b < a):
+            out = b.to(cutlass.Float32)
+        return out
+
+    @cute.jit
+    def relu(x):
+        out = x
+        if cutlass.Boolean(x < cutlass.Float32(0.0)):
+            out = cutlass.Float32(0.0)
+        return out
+
+    @cute.jit
     def phi(x):
         sq = cute.math.sqrt(x, approx=True)
         sg = cute.math.rcp(
@@ -295,6 +316,16 @@ def _build(m: int, w: int, blk: int, mode: int, thr: float, sweep: bool = False)
         if mode == 3 or mode == 4:
             acc += phi(st[j] + s[base]) + phi(st[j + 1] + s[base + 1])
             acc += phi(st[j + 2] + s[base + 2]) + phi(st[j + 3] + s[base + 3])
+        if mode == 6:
+            acc += relu(vmax(st[j], s[base]) - wf[j]) - relu(st[j] - wf[j])
+            acc += relu(vmax(st[j + 1], s[base + 1]) - wf[j + 1]) - relu(st[j + 1] - wf[j + 1])
+            acc += relu(vmax(st[j + 2], s[base + 2]) - wf[j + 2]) - relu(st[j + 2] - wf[j + 2])
+            acc += relu(vmax(st[j + 3], s[base + 3]) - wf[j + 3]) - relu(st[j + 3] - wf[j + 3])
+        if mode == 7:
+            acc += vmin(vmax(st[j], s[base]), wf[j]) - vmin(st[j], wf[j])
+            acc += vmin(vmax(st[j + 1], s[base + 1]), wf[j + 1]) - vmin(st[j + 1], wf[j + 1])
+            acc += vmin(vmax(st[j + 2], s[base + 2]), wf[j + 2]) - vmin(st[j + 2], wf[j + 2])
+            acc += vmin(vmax(st[j + 3], s[base + 3]), wf[j + 3]) - vmin(st[j + 3], wf[j + 3])
         return acc
 
     @cute.jit
@@ -328,6 +359,10 @@ def _build(m: int, w: int, blk: int, mode: int, thr: float, sweep: bool = False)
                     acc += cap(s[row * m + j], thr - st[j])
                 if mode == 5:
                     acc += wf[j] * cap(s[row * m + j], thr - st[j])
+                if mode == 6:
+                    acc += relu(vmax(st[j], s[row * m + j]) - wf[j]) - relu(st[j] - wf[j])
+                if mode == 7:
+                    acc += vmin(vmax(st[j], s[row * m + j]), wf[j]) - vmin(st[j], wf[j])
                 if mode == 3 or mode == 4:
                     acc += phi(st[j] + s[row * m + j])
                 j += units
@@ -356,7 +391,7 @@ def _build(m: int, w: int, blk: int, mode: int, thr: float, sweep: bool = False)
     @cute.jit
     def upd(cur, a):
         out = cur
-        if mode == 0:
+        if mode == 0 or mode == 6 or mode == 7:
             if cutlass.Boolean(a > cur):
                 out = a.to(cutlass.Float32)
         if mode == 2 or mode == 5:
@@ -449,8 +484,8 @@ def _build(m: int, w: int, blk: int, mode: int, thr: float, sweep: bool = False)
         j2 = cute.arch.alloc_smem(cutlass.Int32, blk)
         sm = cute.arch.alloc_smem(cutlass.Float32, blk)
         phs = cute.arch.alloc_smem(cutlass.Float32, 1)
-        wf = sm  # weighted-coverage weights live in shared memory only for mode 5
-        if mode == 5:
+        wf = sm  # per-row vector (coverage weights or the private base), staged only when used
+        if mode == 5 or mode == 6 or mode == 7:
             wf = cute.arch.alloc_smem(cutlass.Float32, m)
         phase = cutlass.Uint32(0)
 
@@ -465,7 +500,7 @@ def _build(m: int, w: int, blk: int, mode: int, thr: float, sweep: bool = False)
             st[j] = cutlass.Float32(0.0)
             if mode == 1:
                 st[j] = s[j * m + j]
-            if mode == 5:
+            if mode == 5 or mode == 6 or mode == 7:
                 wf[j] = wts[j]
             j += blk
         il = tidx
@@ -1095,6 +1130,8 @@ def maximize(function, budget: int, optimizer: object = None, **kwargs):
         bufs[0].copy_(rs_host)
     if mode == 5:
         bufs[9].copy_(function.concept_weights)
+    if mode == 6 or mode == 7:
+        bufs[9].copy_(function._base)
     s1 = s.reshape(-1)
     rec = max(t, BLOCK)
     fn = _FNS.get(key)
@@ -1172,9 +1209,17 @@ def _spec(function):
     if kind is GraphCut:
         return (1, 0.0)
     from ..functions.coverage import SetCover
+    from ..functions.mutual_information import (
+        FacilityLocationConditionalGain,
+        FacilityLocationMutualInformation,
+    )
 
     if isinstance(function, SetCover):
         return (5, 1.0)
+    if type(function) is FacilityLocationConditionalGain:
+        return (6, 0.0)
+    if type(function) is FacilityLocationMutualInformation:
+        return (7, 0.0)
     if isinstance(function, MaxCoverage):
         # SaturatedCoverage is MaxCoverage over a similarity matrix: same gains, same update
         return (2, float(function.threshold))

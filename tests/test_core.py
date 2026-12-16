@@ -719,3 +719,21 @@ def test_cutedsl_weighted_coverage() -> None:
     a, _ = fn.maximize(K, Greedy(), backend=TorchBackend(compile=True, cudagraph=True))
     b, _ = fn.maximize(K, Greedy(), backend=CuteDSLBackend())
     assert a.tolist() == b.tolist()
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
+def test_cutedsl_private_set_modes() -> None:
+    from triton_submodular.backends import cutedsl
+    from triton_submodular.backends.cutedsl import CuteDSLBackend
+    from triton_submodular.backends.torch import TorchBackend
+
+    if not cutedsl.available():
+        pytest.skip("cutedsl backend not available on this device")
+    s = _sim().cuda()
+    for fn in (
+        FacilityLocationConditionalGain(s, private_idxs=torch.arange(4), hardness=0.5),
+        FacilityLocationMutualInformation(s, private_idxs=torch.arange(4), hardness=1.5),
+    ):
+        a, _ = fn.maximize(K, Greedy(), backend=TorchBackend(compile=True, cudagraph=True))
+        b, _ = fn.maximize(K, Greedy(), backend=CuteDSLBackend())
+        assert a.tolist() == b.tolist(), repr(fn)
