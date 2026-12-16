@@ -249,7 +249,7 @@ def _build(m: int, w: int, blk: int, mode: int, thr: float, sweep: bool = False)
 
     @cute.jit
     def cap(v, room):
-        out = v
+        out = v.to(cutlass.Float32)
         if cutlass.Boolean(room < v):
             out = room
         return out
@@ -351,7 +351,7 @@ def _build(m: int, w: int, blk: int, mode: int, thr: float, sweep: bool = False)
         out = cur
         if mode == 0:
             if cutlass.Boolean(a > cur):
-                out = a
+                out = a.to(cutlass.Float32)
         if mode == 2:
             out = cap(cur + a, thr)
         if mode == 3 or mode == 4:
@@ -749,7 +749,7 @@ def _build_stoch(m: int, w: int, blk: int, mode: int, thr: float, budget: int, s
 
     @cute.jit
     def cap(v, room):
-        out = v
+        out = v.to(cutlass.Float32)
         if cutlass.Boolean(room < v):
             out = room
         return out
@@ -816,11 +816,11 @@ def _build_stoch(m: int, w: int, blk: int, mode: int, thr: float, budget: int, s
             a = s[row * m + j]
             if mode == 0:
                 if cutlass.Boolean(a > st[j]):
-                    st[j] = a
+                    st[j] = a.to(cutlass.Float32)
             if mode == 2:
                 st[j] = cap(st[j] + a, thr)
             if mode == 3 or mode == 4:
-                st[j] = st[j] + a
+                st[j] = st[j] + a.to(cutlass.Float32)
             if mode == 1:
                 st[j] = st[j] + cutlass.Float32(2.0) * a
             j += blk
@@ -965,7 +965,12 @@ def _ctas(n, dev, m, mode: int = 0):
 
 
 KERNEL_DTYPES: tuple[torch.dtype, ...] = (torch.float32,)
-"""Storage dtypes the fused kernel has been verified with."""
+"""Storage dtypes the fused kernel is verified for (fp32 state and gains).
+
+fp16/bf16 storage compiles and is numerically close once every data read is cast
+to fp32 (FL 1047.20/1047.38 against 1047.24 at k=128), but exact agreement is not
+established yet, so they are not enabled.
+"""
 
 
 def _workspace(n, m, k, dev, t, mode, thr, sweep, dtype=torch.float32):
