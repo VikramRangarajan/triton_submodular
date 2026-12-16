@@ -81,3 +81,25 @@ kernel at *every* size rather than only for large matrices:
 | 256 | 32 | StochasticGreedy | 615.4 us | 111.2 us | 5.53x |
 | 1152 | 144 | Greedy | 3647 us | 795.1 us | 4.59x |
 | 1152 | 144 | StochasticGreedy | 3065 us | 766.4 us | 4.00x |
+
+## Other GPUs
+
+`benchmarks/cross_gpu.py` runs the same workloads on whatever GPU it is given
+(n=1152, k=128, 20 repeats). On an **A30** (sm80, 56 SMs):
+
+| function | optimizer | native ms | fused ms | speedup | objective |
+|---|---|---|---|---|---|
+| FacilityLocation | Greedy | 4.847 | 1.286 | 3.77x | same |
+| FacilityLocation | StochasticGreedy | 4.617 | 1.573 | 2.93x | different sample |
+| MaxCoverage | Greedy | 5.375 | 1.303 | 4.13x | same |
+| MaxCoverage | StochasticGreedy | 5.098 | 1.434 | 3.55x | different sample |
+| FB.sqrt | Greedy | 4.515 | 3.139 | 1.44x | same |
+| FB.sqrt | StochasticGreedy | 4.626 | 1.780 | 2.60x | different sample |
+| FB.sigmoid | Greedy | 5.491 | 2.297 | 2.39x | same |
+| FB.sigmoid | StochasticGreedy | 4.615 | 1.725 | 2.68x | same |
+
+The deterministic paths return the exact same objective on the A30 as the native
+backend, and the fused kernel is 1.4-4.1x faster there; the stochastic rows
+differ only because the two paths draw their samples with different RNG
+schemes. The V100 (sm70) is not supported by the CuteDSL frontend, which
+requires Ampere or newer; it uses the native backend.
