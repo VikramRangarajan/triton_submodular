@@ -183,3 +183,15 @@ def test_cutedsl_rejects_low_precision() -> None:
         with pytest.raises(TypeError):
             cutedsl.maximize_stochastic(fn, 4)
         assert not cutedsl.supports(fn, Greedy())
+
+
+def test_backend_registry() -> None:
+    from triton_submodular.backends import get_backend
+
+    b = get_backend("torch", compile=False, cudagraph=False)
+    assert b.name == "torch"
+    fn = FacilityLocation(_sim(), metric=None)
+    idx, _ = fn.maximize(4, Greedy(), backend=b)
+    assert idx.numel() == 4
+    with pytest.raises(ValueError):
+        get_backend("nope")
