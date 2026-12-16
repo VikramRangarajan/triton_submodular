@@ -1043,6 +1043,11 @@ def maximize(function, budget: int, optimizer: object = None, **kwargs):
     if not isinstance(opt, Greedy):
         return _fallback(function, budget, opt)
     mode, thr = _spec(function)
+    s0 = function.data
+    if s0.dtype != torch.float32:
+        raise TypeError(
+            f"the fused kernel supports float32 data, got {s0.dtype}; use the native backend"
+        )
     rs_host = None
     if mode == 1:
         rs_host = _RS.get(function)
@@ -1092,6 +1097,11 @@ def maximize_stochastic(function, budget: int, **kwargs):
     from math import log
 
     mode, thr = _spec(function)
+    if function.data.dtype != torch.float32:
+        raise TypeError(
+            f"the fused kernel supports float32 data, got {function.data.dtype}; "
+            "use the native backend"
+        )
     epsilon = float(kwargs.get("epsilon", 0.1))
     seed = kwargs.get("seed")
     s = function.data
