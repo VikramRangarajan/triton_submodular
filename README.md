@@ -424,6 +424,7 @@ Attempts to close it, all measured and all slower than the current warp-per-row 
 | two warps per row, cross-warp combine per sample | - | 7.55 ms |
 | 16 floats/lane, chained accumulator | 5.50 ms | 21.8 ms |
 | 16 floats/lane, four independent accumulators | 5.50 ms | 21.8 ms |
+| two coalesced 4-float chunks interleaved, 2 accumulators (icl3k) | 1.28 ms | 4.74 ms |
 
 Two warps per row (each row split in half, partial sums combined through shared memory once per sample)
 was built and measured: it is correct and exactly break-even at k=512, because the extra two block syncs
