@@ -15,6 +15,24 @@ import torch
 
 from .types import Tensor, check_matrix
 
+_AUTO_BACKEND: object | None = None
+
+
+def _auto_backend(function: SubmodularFunction, optimizer: object) -> object | None:
+    """The fastest backend available for this (function, optimizer) on this device."""
+    global _AUTO_BACKEND
+    if function.device.type != "cuda":
+        return None
+    from ..backends import cutedsl
+
+    if cutedsl.supports(function, optimizer):
+        return cutedsl.CuteDSLBackend()
+    if _AUTO_BACKEND is None:
+        from ..backends.torch import TorchBackend
+
+        _AUTO_BACKEND = TorchBackend(compile=True, cudagraph=True)
+    return _AUTO_BACKEND
+
 
 class SubmodularFunction(ABC):
     """Base class for submodular objectives over the rows of ``data``.
@@ -87,10 +105,18 @@ class SubmodularFunction(ABC):
         optimizer: object = "LazyGreedy",
         backend: object | None = None,
     ) -> tuple[Tensor, Tensor]:
-        """Select ``budget`` rows with ``optimizer`` (a name or an Optimizer instance)."""
+        """Select ``budget`` rows with ``optimizer`` (a name or an Optimizer instance).
+
+        ``backend=None`` (or ``"auto"``) picks the fused CuteDSL kernel when one exists for this
+        (function, optimizer, dtype, GPU) and the compiled native backend on CUDA; on CPU it runs
+        the optimizer eagerly.
+        """
         from ..optimizers.base import get_optimizer
 
-        return get_optimizer(optimizer).maximize(self, budget, backend)  # type: ignore[arg-type]
+        opt = get_optimizer(optimizer)  # type: ignore[arg-type]
+        if backend is None or backend == "auto":
+            backend = _auto_backend(self, opt)
+        return opt.maximize(self, budget, backend)  # type: ignore[arg-type]
 
     # ------------------------------------------------------------------- misc
     def __repr__(self) -> str:

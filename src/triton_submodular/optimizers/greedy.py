@@ -119,6 +119,10 @@ class Greedy(GreedyOptimizer):
         if not function.bounds_valid:
             # a cached gain is not an upper bound, so lazy evaluation is not exact
             return self.build(function, budget, gain)()
+        if function.device.type == "cuda":
+            # the lazy heap decides on the host, which would stall the GPU on every pop;
+            # on device the static loop is synchronisation-free (and CUDA-graph capturable).
+            return self.build(function, budget, gain)()
         return self._lazy(function, budget, gain or function.gains)
 
     def maximize(

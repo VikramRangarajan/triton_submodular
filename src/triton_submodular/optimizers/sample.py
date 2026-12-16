@@ -14,18 +14,23 @@ from .greedy import GreedyOptimizer
 def restricted_greedy(
     function: SubmodularFunction, rows: Tensor, budget: int
 ) -> tuple[Tensor, Tensor]:
-    """Exact greedy restricted to ``rows`` (returns ``budget`` indices and their gains)."""
+    """Exact greedy restricted to ``rows`` (returns ``budget`` indices and their gains).
+
+    Stays on the device: the selection is masked out with tensor ops instead of being popped
+    from a Python list, so no iteration reads a value back to the host.
+    """
     state = function.initial_state()
     out_idx = torch.empty(budget, dtype=torch.long, device=rows.device)
     out_gain = torch.empty(budget, device=rows.device, dtype=torch.float32)
-    avail = rows.clone()
+    dead = torch.zeros(rows.numel(), dtype=torch.bool, device=rows.device)
     for i in range(budget):
-        g = function.gains(state, avail)
-        j = int(torch.argmax(g))
-        out_idx[i] = avail[j]
-        out_gain[i] = g[j]
-        state = function.update(state, avail[j])
-        avail = torch.cat([avail[:j], avail[j + 1 :]])
+        g = function.gains(state, rows).masked_fill(dead, float("-inf"))
+        j = torch.argmax(g)
+        v = torch.index_select(rows, 0, j.reshape(1))[0]
+        out_idx[i] = v
+        out_gain[i] = torch.index_select(g, 0, j.reshape(1))[0]
+        state = function.update(state, v)
+        dead[j] = True
     return out_idx, out_gain
 
 

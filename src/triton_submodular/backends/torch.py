@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import weakref
 from collections.abc import Callable
 from typing import Any
 
@@ -13,7 +14,7 @@ from ..optimizers.base import Optimizer, get_optimizer
 from ..optimizers.greedy import GainFn, GreedyOptimizer
 
 RunFn = Callable[[], tuple[Tensor, Tensor]]
-GraphKey = tuple[int, int, int, tuple[object, ...]]
+GraphKey = tuple[int, int, tuple[object, ...]]
 
 
 class TorchBackend:
@@ -33,7 +34,10 @@ class TorchBackend:
     def __init__(self, compile: bool = True, cudagraph: bool = True) -> None:
         self.do_compile = bool(compile)
         self.do_graph = bool(cudagraph)
-        self._graphs: dict[GraphKey, RunFn] = {}
+        # keyed weakly by function so that a collected function cannot collide by id()
+        self._graphs: weakref.WeakKeyDictionary[Any, dict[GraphKey, RunFn]] = (
+            weakref.WeakKeyDictionary()
+        )
         self._compiled: dict[Any, Any] = {}
 
     # ---------------------------------------------------------------- helpers
@@ -67,16 +71,12 @@ class TorchBackend:
         capturable = opt.capturable and self.do_graph and function.device.type == "cuda"
         if not capturable:
             return opt.run_eager(function, budget, gain)
-        key: GraphKey = (
-            id(function),
-            int(function.data.data_ptr()),
-            budget,
-            opt.config(),
-        )
-        run = self._graphs.get(key)
+        key: GraphKey = (int(function.data.data_ptr()), budget, opt.config())
+        per_fn = self._graphs.setdefault(function, {})
+        run = per_fn.get(key)
         if run is None:
             run = self._capture(opt, function, budget, gain)
-            self._graphs[key] = run
+            per_fn[key] = run
         return run()
 
     def _capture(

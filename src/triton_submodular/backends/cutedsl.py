@@ -1158,7 +1158,7 @@ def supports(function, optimizer: object = None) -> bool:
     if not isinstance(opt, (Greedy, StochasticGreedy)):
         return False
     spec = _spec(function)
-    if spec is None or spec[0] not in (0, 3):
+    if spec is None:
         return False
     if not available():
         return False

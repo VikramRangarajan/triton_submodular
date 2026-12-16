@@ -41,28 +41,31 @@ class CostSensitiveGreedy(GreedyOptimizer):
         costs = self.costs.to(device=function.device, dtype=torch.float32)
         if costs.shape != (function.n,):
             raise ValueError(f"costs must have shape ({function.n},), got {tuple(costs.shape)}")
+        dev = function.device
         state = function.initial_state()
-        dead = torch.zeros(function.n, dtype=torch.bool, device=function.device)
-        remaining = self.cost_budget
-        out_idx: list[Tensor] = []
-        out_gain: list[Tensor] = []
-        for _ in range(budget):
+        dead = torch.zeros(function.n, dtype=torch.bool, device=dev)
+        remaining = torch.tensor(self.cost_budget, device=dev)
+        out_idx = torch.full((budget,), -1, dtype=torch.long, device=dev)
+        out_gain = torch.zeros(budget, device=dev, dtype=torch.float32)
+        for i in range(budget):
             g = function.gains(state)
             fits = (~dead) & (costs <= remaining)
-            if not bool(fits.any()):
-                break
-            score = torch.where(fits, g / costs.clamp_min(1e-12), torch.full_like(g, float("-inf")))
-            v = torch.argmax(score)
-            out_idx.append(v)
-            out_gain.append(g[v])
-            remaining -= float(costs[v])
-            dead[v] = True
-            state = function.update(state, v)
-        if not out_idx:
-            return torch.empty(0, dtype=torch.long, device=function.device), torch.empty(
-                0, device=function.device, dtype=torch.float32
+            ok = fits.any()
+            score = torch.where(
+                fits, g / costs.clamp_min(1e-12), torch.full_like(g, float("-inf"))
             )
-        return torch.stack(out_idx), torch.stack(out_gain)
+            v = torch.argmax(score)
+            out_idx[i] = torch.where(ok, v, torch.full_like(v, -1))
+            out_gain[i] = torch.where(ok, torch.index_select(g, 0, v.reshape(1))[0], out_gain[i])
+            remaining = remaining - torch.where(
+                ok, torch.index_select(costs, 0, v.reshape(1))[0], torch.zeros((), device=dev)
+            )
+            dead.logical_or_(ok & torch.nn.functional.one_hot(v, function.n).bool())
+            # an invalid pick cannot be followed by a valid one (costs are fixed), so the
+            # state update below is harmless once ``ok`` is false
+            state = function.update(state, v)
+        keep = out_idx >= 0
+        return out_idx[keep], out_gain[keep]
 
 
 @register_optimizer
@@ -90,34 +93,34 @@ class PartitionGreedy(GreedyOptimizer):
     ) -> tuple[Tensor, Tensor]:
         if budget <= 0 or budget > function.n:
             raise ValueError(f"budget must be in [1, {function.n}], got {budget}")
-        groups = self.groups.to(device=function.device, dtype=torch.long)
+        dev = function.device
+        groups = self.groups.to(device=dev, dtype=torch.long)
         if groups.shape != (function.n,):
             raise ValueError(f"groups must have shape ({function.n},), got {tuple(groups.shape)}")
-        num_groups = int(groups.max()) + 1
-        caps = (
-            torch.full((num_groups,), int(self.caps), device=function.device, dtype=torch.long)
-            if isinstance(self.caps, int)
-            else torch.as_tensor(self.caps, device=function.device, dtype=torch.long)
-        )
-        if caps.numel() != num_groups:
-            raise ValueError(f"caps must have {num_groups} entries, got {caps.numel()}")
-        used = torch.zeros(num_groups, dtype=torch.long, device=function.device)
+        if isinstance(self.caps, int):
+            num_groups = int(groups.max()) + 1  # one-time setup read
+            caps = torch.full((num_groups,), self.caps, device=dev, dtype=torch.long)
+        else:
+            caps = torch.as_tensor(self.caps, device=dev, dtype=torch.long)
+            num_groups = caps.numel()
+            if num_groups <= int(groups.max()):
+                raise ValueError(f"caps must have {int(groups.max()) + 1} entries, got {num_groups}")
+        used = torch.zeros(num_groups, dtype=torch.long, device=dev)
         state = function.initial_state()
-        out_idx: list[Tensor] = []
-        out_gain: list[Tensor] = []
-        for _ in range(budget):
+        out_idx = torch.full((budget,), -1, dtype=torch.long, device=dev)
+        out_gain = torch.zeros(budget, device=dev, dtype=torch.float32)
+        for i in range(budget):
             g = function.gains(state)
             room = caps[groups] - used[groups]
-            if not bool((room > 0).any()):
-                break
-            g = torch.where(room > 0, g, torch.full_like(g, float("-inf")))
-            v = torch.argmax(g)
-            out_idx.append(v)
-            out_gain.append(g[v])
-            used[groups[v]] += 1
-            state = function.update(state, v)
-        if not out_idx:
-            return torch.empty(0, dtype=torch.long, device=function.device), torch.empty(
-                0, device=function.device, dtype=torch.float32
+            ok = (room > 0).any()
+            masked = torch.where(room > 0, g, torch.full_like(g, float("-inf")))
+            v = torch.argmax(masked)
+            out_idx[i] = torch.where(ok, v, torch.full_like(v, -1))
+            out_gain[i] = torch.where(
+                ok, torch.index_select(masked, 0, v.reshape(1))[0], out_gain[i]
             )
-        return torch.stack(out_idx), torch.stack(out_gain)
+            used.scatter_add_(0, torch.index_select(groups, 0, v.reshape(1)), torch.where(ok, one, torch.zeros_like(one)))
+            # an exhausted constraint cannot recover, so updating past it is harmless
+            state = function.update(state, v)
+        keep = out_idx >= 0
+        return out_idx[keep], out_gain[keep]
