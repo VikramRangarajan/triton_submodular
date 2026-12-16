@@ -1157,7 +1157,8 @@ def _spec(function):
         return (0, 0.0)
     if kind is GraphCut:
         return (1, 0.0)
-    if kind is MaxCoverage:
+    if isinstance(function, MaxCoverage):
+        # SaturatedCoverage is MaxCoverage over a similarity matrix: same gains, same update
         return (2, float(function.threshold))
     if kind is FeatureBased:
         concave = getattr(function, "concave", None)
