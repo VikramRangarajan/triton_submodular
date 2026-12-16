@@ -94,17 +94,22 @@ Design rules:
 
 ## Roadmap
 
-1. Core: function/optimizer protocols, registry, dtype handling, torch backend with
-   compile + CUDA graph, tests. **done** (`core/`, `optimizers/base.py`, `backends/torch.py`,
-   `tests/test_core.py` 30 passing)
-2. Functions: the four original ones are ported; next saturated coverage, sum redundancy, mixture,
-   log determinant, disparity, set cover (deterministic + probabilistic), concave-over-modular,
-   clustered, mutual information / conditional gain variants.
-3. Optimizers: naive, lazy, lazy-heap, approximate-lazy, stochastic, lazier-than-lazy, random,
-   sample, modular, two-stage, sieve, streaming, bidirectional, GreeDi.
-4. Streaming and knapsack/sparsity constraints.
-5. CuteDSL backend for the hot (function, optimizer) pairs, fp32 then fp16/bf16.
-6. Benchmarks (A40), docs, 100% coverage gate, type-check gate.
+1. **Core and native backend - done.** Function/optimizer protocols, registry, dtype
+   handling, `torch.compile` + CUDA-graph capture, auto backend selection, tests.
+2. **Functions - in progress (17 of ~25).** Done: FL, GraphCut, MaxCoverage, FeatureBased,
+   SaturatedCoverage, SetCover, ProbabilisticSetCover, SumRedundancy, Mixture,
+   ConcaveOverModular, CustomFunction, DisparitySum, Clustered, FL conditional gain / mutual
+   information, GC conditional gain / mutual information. Remaining: log-determinant, disparity-min,
+   SetCover/ProbabilisticSetCover/LogDet mutual-information and conditional-gain variants,
+   FacilityLocationVariant, SparseSim.
+3. **Optimizers - largely done.** Greedy (static + lazy), Stochastic, Sample/two-stage, Modular,
+   Random, Sieve/streaming, Bidirectional (double greedy), GreeDi, CostSensitive (knapsack),
+   Partition (matroid). Remaining: a device-side double greedy, a sparse-input path.
+4. **CuteDSL backend - ported for fp32.** Behind the `Backend` protocol for FL/GC/MC/FB modes;
+   auto dispatch for FL and FB.sqrt. Remaining: fp16/bf16 storage, private-set and coverage modes,
+   and the GraphCut non-determinism above.
+5. **Quality - ongoing.** ruff clean, mypy strict clean, 98% coverage of the gated code,
+   parity tests against submodlib and apricot.
 
 ## Open issues
 
