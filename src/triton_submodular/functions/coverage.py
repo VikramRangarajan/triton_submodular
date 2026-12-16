@@ -108,3 +108,108 @@ class ProbabilisticSetCover(SubmodularFunction):
             return torch.zeros((), device=self.device, dtype=torch.float32)
         miss = torch.prod(1.0 - self.data[idxs].float(), dim=0)
         return ((1.0 - miss) * self.concept_weights).sum()
+
+
+def _covered(data: Tensor, idxs: Tensor) -> Tensor:
+    """Boolean concept mask covered by the rows ``idxs``."""
+    return data[idxs].float().sum(0) > 0
+
+
+class SetCoverConditionalGain(SetCover):
+    """``f(A|P) = w(gamma(A) \\ gamma(P))``: concepts covered by ``A`` but not by the private set.
+
+    The private rows' concepts are folded into the initial state, so the inherited gain
+    machinery already excludes them.
+    """
+
+    name = "SetCoverConditionalGain"
+
+    def __init__(
+        self,
+        data: Tensor,
+        private_idxs: Tensor,
+        concept_weights: Tensor | None = None,
+    ) -> None:
+        super().__init__(data, concept_weights)
+        idx = torch.as_tensor(private_idxs, dtype=torch.long, device=self.device)
+        if idx.numel() == 0:
+            raise ValueError("private_idxs must be non-empty")
+        self.private_mask: Tensor = _covered(self.data, idx)
+
+    def initial_state(self) -> Tensor:
+        return self.private_mask.float()
+
+    def evaluate(self, idxs: Tensor) -> Tensor:
+        idxs = self.check_idxs(idxs)
+        covered = _covered(self.data, idxs) | self.private_mask
+        return (covered.float() * self.concept_weights).sum()
+
+
+class SetCoverMutualInformation(SetCover):
+    """``I(A; Q) = w(gamma(A) cap gamma(Q))``: weighted concepts shared with the query set."""
+
+    name = "SetCoverMutualInformation"
+
+    def __init__(
+        self,
+        data: Tensor,
+        query_idxs: Tensor,
+        concept_weights: Tensor | None = None,
+    ) -> None:
+        super().__init__(data, concept_weights)
+        idx = torch.as_tensor(query_idxs, dtype=torch.long, device=self.device)
+        if idx.numel() == 0:
+            raise ValueError("query_idxs must be non-empty")
+        self.query_mask: Tensor = _covered(self.data, idx)
+        self.effective_weights: Tensor = self.concept_weights * self.query_mask.float()
+
+    def gains(self, state: Tensor, idxs: Tensor | None = None) -> Tensor:
+        rows = self.data if idxs is None else self.data[idxs]
+        room = torch.clamp(1.0 - state, min=0.0)
+        return (torch.minimum(rows.float(), room) * self.effective_weights).sum(1)
+
+    def evaluate(self, idxs: Tensor) -> Tensor:
+        idxs = self.check_idxs(idxs)
+        covered = _covered(self.data, idxs) & self.query_mask
+        return (covered.float() * self.concept_weights).sum()
+
+
+class ProbabilisticSetCoverConditionalGain(ProbabilisticSetCover):
+    """``f(A|P) = sum_u w_u * Pbar_u(A) * P_u(P)``.
+
+    Folding ``P_u(P)`` into the concept weights reduces it to the plain probabilistic cover.
+    """
+
+    name = "ProbabilisticSetCoverConditionalGain"
+
+    def __init__(
+        self,
+        data: Tensor,
+        private_idxs: Tensor,
+        concept_weights: Tensor | None = None,
+    ) -> None:
+        idx = torch.as_tensor(private_idxs, dtype=torch.long, device=data.device)
+        if idx.numel() == 0:
+            raise ValueError("private_idxs must be non-empty")
+        miss = torch.prod(1.0 - torch.index_select(data, 0, idx).float(), dim=0)
+        w = torch.ones(data.shape[1], device=data.device) if concept_weights is None else concept_weights
+        super().__init__(data, concept_weights=w.float() * miss)
+
+
+class ProbabilisticSetCoverMutualInformation(ProbabilisticSetCover):
+    """``I(A; Q) = sum_u w_u * Pbar_u(A) * Pbar_u(Q)``, again weights times the query factor."""
+
+    name = "ProbabilisticSetCoverMutualInformation"
+
+    def __init__(
+        self,
+        data: Tensor,
+        query_idxs: Tensor,
+        concept_weights: Tensor | None = None,
+    ) -> None:
+        idx = torch.as_tensor(query_idxs, dtype=torch.long, device=data.device)
+        if idx.numel() == 0:
+            raise ValueError("query_idxs must be non-empty")
+        miss = torch.prod(1.0 - torch.index_select(data, 0, idx).float(), dim=0)
+        w = torch.ones(data.shape[1], device=data.device) if concept_weights is None else concept_weights
+        super().__init__(data, concept_weights=w.float() * miss)

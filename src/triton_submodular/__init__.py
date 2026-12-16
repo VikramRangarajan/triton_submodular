@@ -15,8 +15,14 @@ from .functions import GraphCutMutualInformation as GraphCutMutualInformation
 from .functions import MaxCoverage as MaxCoverage
 from .functions import Mixture as Mixture
 from .functions import ProbabilisticSetCover as ProbabilisticSetCover
+from .functions import ProbabilisticSetCoverConditionalGain as ProbabilisticSetCoverConditionalGain
+from .functions import (
+    ProbabilisticSetCoverMutualInformation as ProbabilisticSetCoverMutualInformation,
+)
 from .functions import SaturatedCoverage as SaturatedCoverage
 from .functions import SetCover as SetCover
+from .functions import SetCoverConditionalGain as SetCoverConditionalGain
+from .functions import SetCoverMutualInformation as SetCoverMutualInformation
 from .functions import SumRedundancy as SumRedundancy
 from .optimizers import BidirectionalGreedy as BidirectionalGreedy
 from .optimizers import CostSensitiveGreedy as CostSensitiveGreedy

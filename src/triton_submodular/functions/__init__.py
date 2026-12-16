@@ -2,8 +2,14 @@ from .composition import Clustered as Clustered
 from .composition import ConcaveOverModular as ConcaveOverModular
 from .composition import Mixture as Mixture
 from .coverage import ProbabilisticSetCover as ProbabilisticSetCover
+from .coverage import ProbabilisticSetCoverConditionalGain as ProbabilisticSetCoverConditionalGain
+from .coverage import (
+    ProbabilisticSetCoverMutualInformation as ProbabilisticSetCoverMutualInformation,
+)
 from .coverage import SaturatedCoverage as SaturatedCoverage
 from .coverage import SetCover as SetCover
+from .coverage import SetCoverConditionalGain as SetCoverConditionalGain
+from .coverage import SetCoverMutualInformation as SetCoverMutualInformation
 from .custom import CustomFunction as CustomFunction
 from .disparity import DisparitySum as DisparitySum
 from .facility_location import FacilityLocation as FacilityLocation
