@@ -436,10 +436,13 @@ Removing the per-token grid barrier entirely changes nothing (icl3k, FL: 1.193 m
 the cost is the dependent row-scan chain itself: at m=3000 a row is 24 sequential warp iterations, and
 `ssize` rows run in parallel, which lands at ~8.4 us per token almost exactly.
 
-The generated PTX points at why wider scans did not help: the row scan lowers to scalar
-`ld.global.b32` and `ld.shared.b32` (36 and 51 of them, no `v2`/`v4` variants), so each 4-float chunk is
-four independent load-use chains rather than one 16-byte transaction. Vectorising those loads is the
-concrete next lever for this path.
+The generated PTX shows the row scan lowering to scalar `ld.global.b32` and `ld.shared.b32` (36 and
+51 of them, no `v2`/`v4` variants), so each 4-float chunk is four load-use chains rather than one
+16-byte transaction. Forcing a 4-wide vector load with `cute.arch.load(..., num_elements=4)` was tried
+and is also slower (icl3k 1.27 ms against 1.19 ms at k=128, 4.74 against 4.29 at k=512): four scalar
+loads hit the same cache lines, so the extra transactions of one wide load buy nothing while
+lengthening the dependency. That is the fourth independent variant to lose to the current shape, so
+the warp-per-row scan is treated as the local optimum.
 
 Warp-per-row wins because it keeps many rows in flight; block-wide serializes rows behind block
 reductions, and the 16-float variants regress for reasons I did not isolate (the identical timing for the
