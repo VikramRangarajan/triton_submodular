@@ -326,6 +326,9 @@ def _build(m: int, w: int, blk: int, mode: int, thr: float, sweep: bool = False)
             acc += vmin(vmax(st[j + 1], s[base + 1]), wf[j + 1]) - vmin(st[j + 1], wf[j + 1])
             acc += vmin(vmax(st[j + 2], s[base + 2]), wf[j + 2]) - vmin(st[j + 2], wf[j + 2])
             acc += vmin(vmax(st[j + 3], s[base + 3]), wf[j + 3]) - vmin(st[j + 3], wf[j + 3])
+        if mode == 8:
+            acc += wf[j] * st[j] * s[base] + wf[j + 1] * st[j + 1] * s[base + 1]
+            acc += wf[j + 2] * st[j + 2] * s[base + 2] + wf[j + 3] * st[j + 3] * s[base + 3]
         return acc
 
     @cute.jit
@@ -363,6 +366,8 @@ def _build(m: int, w: int, blk: int, mode: int, thr: float, sweep: bool = False)
                     acc += relu(vmax(st[j], s[row * m + j]) - wf[j]) - relu(st[j] - wf[j])
                 if mode == 7:
                     acc += vmin(vmax(st[j], s[row * m + j]), wf[j]) - vmin(st[j], wf[j])
+                if mode == 8:
+                    acc += wf[j] * st[j] * s[row * m + j]
                 if mode == 3 or mode == 4:
                     acc += phi(st[j] + s[row * m + j])
                 j += units
@@ -400,6 +405,8 @@ def _build(m: int, w: int, blk: int, mode: int, thr: float, sweep: bool = False)
             out = cur + a
         if mode == 1:
             out = cur + cutlass.Float32(2.0) * a
+        if mode == 8:
+            out = cur * (cutlass.Float32(1.0) - a.to(cutlass.Float32))
         return out
 
     @cute.jit
@@ -485,7 +492,7 @@ def _build(m: int, w: int, blk: int, mode: int, thr: float, sweep: bool = False)
         sm = cute.arch.alloc_smem(cutlass.Float32, blk)
         phs = cute.arch.alloc_smem(cutlass.Float32, 1)
         wf = sm  # per-row vector (coverage weights or the private base), staged only when used
-        if mode == 5 or mode == 6 or mode == 7:
+        if mode == 5 or mode == 6 or mode == 7 or mode == 8:
             wf = cute.arch.alloc_smem(cutlass.Float32, m)
         phase = cutlass.Uint32(0)
 
@@ -500,7 +507,9 @@ def _build(m: int, w: int, blk: int, mode: int, thr: float, sweep: bool = False)
             st[j] = cutlass.Float32(0.0)
             if mode == 1:
                 st[j] = s[j * m + j]
-            if mode == 5 or mode == 6 or mode == 7:
+            if mode == 8:
+                st[j] = cutlass.Float32(1.0)
+            if mode == 5 or mode == 6 or mode == 7 or mode == 8:
                 wf[j] = wts[j]
             j += blk
         il = tidx
@@ -1128,7 +1137,7 @@ def maximize(function, budget: int, optimizer: object = None, **kwargs):
     key, bufs = _workspace(n, m, budget, dev, t, mode, thr, SWEEP, s.dtype)
     if rs_host is not None:
         bufs[0].copy_(rs_host)
-    if mode == 5:
+    if mode == 5 or mode == 8:
         bufs[9].copy_(function.concept_weights)
     if mode == 6 or mode == 7:
         bufs[9].copy_(function._base)
@@ -1220,6 +1229,10 @@ def _spec(function):
         return (6, 0.0)
     if type(function) is FacilityLocationMutualInformation:
         return (7, 0.0)
+    from ..functions.coverage import ProbabilisticSetCover
+
+    if type(function) is ProbabilisticSetCover:
+        return (8, 1.0)
     if isinstance(function, MaxCoverage):
         # SaturatedCoverage is MaxCoverage over a similarity matrix: same gains, same update
         return (2, float(function.threshold))

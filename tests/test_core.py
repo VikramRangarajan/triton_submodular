@@ -715,10 +715,13 @@ def test_cutedsl_weighted_coverage() -> None:
         pytest.skip("cutedsl backend not available on this device")
     s = _sim().cuda()
     weights = torch.rand(s.shape[0], device=s.device)
-    fn = SetCover((s > 0.9).float(), concept_weights=weights)
-    a, _ = fn.maximize(K, Greedy(), backend=TorchBackend(compile=True, cudagraph=True))
-    b, _ = fn.maximize(K, Greedy(), backend=CuteDSLBackend())
-    assert a.tolist() == b.tolist()
+    for fn in (
+        SetCover((s > 0.9).float(), concept_weights=weights),
+        ProbabilisticSetCover(s * 0.5, concept_weights=weights),
+    ):
+        a, _ = fn.maximize(K, Greedy(), backend=TorchBackend(compile=True, cudagraph=True))
+        b, _ = fn.maximize(K, Greedy(), backend=CuteDSLBackend())
+        assert a.tolist() == b.tolist(), repr(fn)
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
