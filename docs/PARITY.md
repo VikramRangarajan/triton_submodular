@@ -96,18 +96,21 @@ Design rules:
 
 1. **Core and native backend - done.** Function/optimizer protocols, registry, dtype
    handling, `torch.compile` + CUDA-graph capture, auto backend selection, tests.
-2. **Functions - in progress (17 of ~25).** Done: FL, GraphCut, MaxCoverage, FeatureBased,
-   SaturatedCoverage, SetCover, ProbabilisticSetCover, SumRedundancy, Mixture,
-   ConcaveOverModular, CustomFunction, DisparitySum, Clustered, FL conditional gain / mutual
-   information, GC conditional gain / mutual information. Remaining: log-determinant, disparity-min,
-   SetCover/ProbabilisticSetCover/LogDet mutual-information and conditional-gain variants,
-   FacilityLocationVariant, SparseSim.
+2. **Functions - done for apricot, nearly done for submodlib (21).** Implemented:
+   FL, FL2MI, FL conditional gain / mutual information, GraphCut (+ conditional gain,
+   mutual information), MaxCoverage, SaturatedCoverage, FeatureBased, LogDeterminant
+   (+ conditional gain), SetCover, ProbabilisticSetCover (+ MI/CG for both), SumRedundancy,
+   Mixture, ConcaveOverModular, Clustered, DisparitySum, DisparityMin, SparseFacilityLocation,
+   CustomFunction.
+   Deliberately not shipped: LogDet mutual information and the conditional-mutual-information
+   family - their exact reference is numerically unreliable (a difference of log-determinants of
+   nearly singular submatrices), so they cannot be validated to the same standard yet.
 3. **Optimizers - largely done.** Greedy (static + lazy), Stochastic, Sample/two-stage, Modular,
    Random, Sieve/streaming, Bidirectional (double greedy), GreeDi, CostSensitive (knapsack),
    Partition (matroid). Remaining: a device-side double greedy, a sparse-input path.
-4. **CuteDSL backend - ported for fp32.** Behind the `Backend` protocol for FL/GC/MC/FB modes;
-   auto dispatch for FL and FB.sqrt. Remaining: fp16/bf16 storage, private-set and coverage modes,
-   and the GraphCut non-determinism above.
+4. **CuteDSL backend - ported and dtype-generic.** Behind the `Backend` protocol for
+   FL/GC/MC/FB modes with fp32/fp16/bf16 storage (fp32 state), auto dispatch for FL and FB.sqrt.
+   Remaining: private-set and coverage modes, and the GraphCut non-determinism above.
 5. **Quality - ongoing.** ruff clean, mypy strict clean, 98% coverage of the gated code,
    parity tests against submodlib and apricot.
 
