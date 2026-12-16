@@ -1,14 +1,12 @@
-"""Streaming submodular maximization: Sieve and single-threshold streaming greedy.
+"""Streaming submodular maximization: the sieve and its single-threshold special case.
 
 These algorithms see each ground-set element once, keep O(k log k / eps) memory and give a
-``1/2 - eps`` approximation for monotone functions (Badanidiyuru et al., KDD 2014). They are the
-right choice when the data does not fit in memory; here the data is already resident, so the point
-is that the *solution state* stays small and each element is touched a bounded number of times.
+``1/2 - eps`` approximation for monotone functions (Badanidiyuru et al., KDD 2014). The data is
+resident here, but the solution state stays small and each element is touched a bounded number of
+times, which is what matters when the ground set is streamed.
 """
 
 from __future__ import annotations
-
-import math
 
 import torch
 
@@ -31,26 +29,37 @@ class _ThresholdSolution:
 
 @register_optimizer
 class SieveGreedy(GreedyOptimizer):
-    """Multi-threshold streaming greedy (Sieve) for monotone functions."""
+    """Multi-threshold streaming greedy.
+
+    ``num_thresholds=1`` is the single-threshold streaming greedy (submodlib's
+    ``StreamGreedy``); the default geometric ladder is the sieve.
+    """
 
     name = "SieveGreedy"
 
-    def __init__(self, epsilon: float = 0.1) -> None:
+    def __init__(self, epsilon: float = 0.1, num_thresholds: int | None = None) -> None:
         if not 0.0 < epsilon < 1.0:
             raise ValueError(f"epsilon must be in (0, 1), got {epsilon}")
+        if num_thresholds is not None and num_thresholds < 1:
+            raise ValueError(f"num_thresholds must be positive, got {num_thresholds}")
         self.epsilon = float(epsilon)
+        self.num_thresholds = num_thresholds
 
     def config(self) -> tuple[object, ...]:
-        return (self.name, self.epsilon)
+        return (self.name, self.epsilon, self.num_thresholds)
 
     def thresholds(self, upper: float, budget: int) -> list[float]:
+        if self.num_thresholds == 1:
+            return [upper / max(budget, 1)]
         ratio = 1.0 - self.epsilon
         low = upper / max(budget, 1)
-        out = []
+        out: list[float] = []
         v = upper
         while v > low and len(out) < 10_000:
             out.append(v)
             v *= ratio
+        if self.num_thresholds is not None:
+            out = out[: self.num_thresholds]
         return out
 
     def maximize(
@@ -63,8 +72,7 @@ class SieveGreedy(GreedyOptimizer):
             raise ValueError(f"budget must be in [1, {function.n}], got {budget}")
         gain = function.gains if backend is None else backend.compile_gains(function)
         dev = function.device
-        empty = function.initial_state()
-        upper = float(gain(empty).max())
+        upper = float(gain(function.initial_state()).max())
         sols = [_ThresholdSolution(v, function) for v in self.thresholds(upper, budget)]
         for i in range(function.n):
             row = torch.tensor([i], device=dev)
@@ -79,22 +87,10 @@ class SieveGreedy(GreedyOptimizer):
                     sol.idx.append(i)
         best = max(sols, key=lambda s: s.value) if sols else None
         if best is None or not best.idx:
-            return torch.empty(0, dtype=torch.long, device=dev), torch.empty(
-                0, device=dev, dtype=torch.float32
+            return (
+                torch.empty(0, dtype=torch.long, device=dev),
+                torch.empty(0, device=dev, dtype=torch.float32),
             )
         idx = torch.tensor(best.idx, dtype=torch.long, device=dev)
         gains = torch.full((len(best.idx),), best.value / len(best.idx), device=dev)
         return idx, gains
-
-
-@register_optimizer
-class StreamGreedy(SieveGreedy):
-    """Single-threshold streaming greedy: the sieve restricted to ``v = f_max / k``."""
-
-    name = "StreamGreedy"
-
-    def thresholds(self, upper: float, budget: int) -> list[float]:
-        return [upper / max(budget, 1)]
-
-    def config(self) -> tuple[object, ...]:
-        return (self.name,)

@@ -7,28 +7,8 @@ import torch
 from ..core.function import SubmodularFunction
 from ..core.types import Tensor
 from .base import register_optimizer
-from .greedy import GreedyOptimizer, NaiveGreedy
-
-
-def restricted_greedy(
-    function: SubmodularFunction,
-    rows: Tensor,
-    budget: int,
-) -> Tensor:
-    """Exact greedy over a restricted ground set ``rows`` (returns ``budget`` indices)."""
-    state = function.initial_state()
-    out = torch.empty(budget, dtype=torch.long, device=rows.device)
-    avail = rows.clone()
-    for i in range(budget):
-        if avail.numel() == 0:
-            out[i:] = out[i - 1]
-            break
-        g = function.gains(state, avail)
-        j = int(torch.argmax(g))
-        out[i] = avail[j]
-        state = function.update(state, avail[j])
-        avail = torch.cat([avail[:j], avail[j + 1 :]])
-    return out
+from .greedy import GreedyOptimizer
+from .sample import restricted_greedy
 
 
 @register_optimizer
@@ -64,9 +44,11 @@ class GreeDi(GreedyOptimizer):
             gen = gen.manual_seed(self.seed)
         perm = torch.randperm(function.n, generator=gen, device=dev)
         parts = torch.chunk(perm, min(self.num_parts, function.n))
-        sols = [restricted_greedy(function, part, min(budget, part.numel())) for part in parts]
+        sols = [
+            restricted_greedy(function, part, min(budget, part.numel()))[0] for part in parts
+        ]
         candidates = torch.unique(torch.cat(sols))
-        idx = restricted_greedy(function, candidates, min(budget, candidates.numel()))
+        idx, _ = restricted_greedy(function, candidates, min(budget, candidates.numel()))
         gains = function.gains(function.initial_state(), idx)
         return idx, gains
 

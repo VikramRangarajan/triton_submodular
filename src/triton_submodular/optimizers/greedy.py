@@ -1,13 +1,14 @@
-"""Greedy optimizers implemented natively in PyTorch.
+"""Greedy optimizers.
 
-Each optimizer implements the same small contract: :meth:`Optimizer.maximize` for an eager run, and
-:meth:`GreedyOptimizer.build` for a closure that mutates preallocated static buffers - the form a
-CUDA graph can capture. The backend decides which one to use and supplies the (optionally compiled)
-gain function.
+There is one exact greedy optimizer, :class:`Greedy`, with two implementations of the same
+selection: a static loop over preallocated buffers (the form a CUDA graph can capture) and a lazy
+priority-queue loop (fewer gain evaluations, eager). They return the same sequence, so they are not
+separate features - the backend picks the implementation that fits the hardware.
 """
 
 from __future__ import annotations
 
+import heapq
 import math
 from typing import Callable, ClassVar
 
@@ -23,7 +24,7 @@ _NEG_INF = float("-inf")
 
 
 class GreedyOptimizer(Optimizer):
-    """Base class for the greedy family."""
+    """Base class for greedy-family optimizers."""
 
     capturable: ClassVar[bool] = False
     """whether :meth:`build` returns a loop a CUDA graph can capture."""
@@ -54,12 +55,27 @@ class GreedyOptimizer(Optimizer):
 
 
 @register_optimizer
-class NaiveGreedy(GreedyOptimizer):
-    """Recompute every row's gain at every step: the exact greedy baseline."""
+class Greedy(GreedyOptimizer):
+    """Exact greedy for monotone submodular maximization (the ``1 - 1/e`` algorithm).
 
-    name = "NaiveGreedy"
+    Equivalent to submodlib's ``NaiveGreedy``/``LazyGreedy``/``LazyGreedyHeap`` and apricot's
+    ``NaiveGreedy``/``LazyGreedy``: those differ only in implementation, not in the sequence they
+    return (up to ties). Here :meth:`build` is the static loop used for CUDA-graph capture and
+    :meth:`maximize` is the lazy heap used eagerly.
+    """
+
+    name = "Greedy"
     capturable = True
 
+    def __init__(self, tolerance: float = 0.0) -> None:
+        if not 0.0 <= tolerance < 1.0:
+            raise ValueError(f"tolerance must be in [0, 1), got {tolerance}")
+        self.tolerance = float(tolerance)
+
+    def config(self) -> tuple[object, ...]:
+        return (self.name, self.tolerance)
+
+    # ----------------------------------------------------------- static loop
     def build(self, function: SubmodularFunction, budget: int, gain: GainFn | None = None) -> RunFn:
         dev = function.device
         state = function.initial_state()
@@ -68,7 +84,6 @@ class NaiveGreedy(GreedyOptimizer):
         out_gain = torch.zeros(budget, device=dev, dtype=torch.float32)
         gains = gain or function.gains
         update = function.update
-        one = torch.ones(1, dtype=torch.long, device=dev)
 
         def step() -> tuple[Tensor, Tensor]:
             g = gains(state).masked_fill(dead, _NEG_INF)
@@ -87,6 +102,38 @@ class NaiveGreedy(GreedyOptimizer):
             return out_idx, out_gain
 
         return run
+
+    # ------------------------------------------------------------ lazy heap
+    def maximize(
+        self,
+        function: SubmodularFunction,
+        budget: int,
+        backend: object | None = None,
+    ) -> tuple[Tensor, Tensor]:
+        if budget <= 0 or budget > function.n:
+            raise ValueError(f"budget must be in [1, {function.n}], got {budget}")
+        gain: GainFn = function.gains if backend is None else backend.compile_gains(function)
+        dev = function.device
+        state = function.initial_state()
+        out_idx = torch.empty(budget, dtype=torch.long, device=dev)
+        out_gain = torch.empty(budget, device=dev, dtype=torch.float32)
+        vals = gain(state).detach().float().cpu().tolist()
+        heap: list[tuple[float, int]] = [(-v, i) for i, v in enumerate(vals)]
+        heapq.heapify(heap)
+        for i in range(budget):
+            while True:
+                _, v = heapq.heappop(heap)
+                exact = gain(state, torch.tensor([v], device=dev))[0]
+                if not heap:
+                    break
+                second = -heap[0][0]
+                if float(exact) >= second - abs(second) * self.tolerance:
+                    break
+                heapq.heappush(heap, (-float(exact), v))
+            out_idx[i] = v
+            out_gain[i] = exact
+            state = function.update(state, torch.tensor([v], device=dev))
+        return out_idx, out_gain
 
 
 @register_optimizer
@@ -146,41 +193,3 @@ class StochasticGreedy(GreedyOptimizer):
             return out_idx, out_gain
 
         return run
-
-
-@register_optimizer
-class LazyGreedy(GreedyOptimizer):
-    """Priority-queue lazy greedy: cached gains are upper bounds, only the top is re-evaluated."""
-
-    name = "LazyGreedy"
-    capturable = False
-
-    def maximize(
-        self,
-        function: SubmodularFunction,
-        budget: int,
-        backend: object | None = None,
-    ) -> tuple[Tensor, Tensor]:
-        if budget <= 0 or budget > function.n:
-            raise ValueError(f"budget must be in [1, {function.n}], got {budget}")
-        gain = function.gains if backend is None else backend.compile_gains(function)
-        dev = function.device
-        state = function.initial_state()
-        cached = gain(state).clone()
-        out_idx = torch.empty(budget, dtype=torch.long, device=dev)
-        out_gain = torch.empty(budget, device=dev, dtype=torch.float32)
-        for i in range(budget):
-            while True:
-                v = torch.argmax(cached)
-                exact = gain(state, v.reshape(1))[0]
-                cached[v] = exact
-                second = cached.masked_fill(
-                    torch.nn.functional.one_hot(v, function.n).bool(), _NEG_INF
-                ).max()
-                if bool(exact >= second):
-                    break
-            out_idx[i] = v
-            out_gain[i] = exact
-            state = function.update(state, v)
-            cached[v] = _NEG_INF
-        return out_idx, out_gain

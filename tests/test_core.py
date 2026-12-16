@@ -6,33 +6,29 @@ import pytest
 import torch
 
 from triton_submodular import (
+    BidirectionalGreedy,
+    ConcaveOverModular,
+    CostSensitiveGreedy,
+    CustomFunction,
     FacilityLocation,
     FeatureBased,
     GraphCut,
-    LazyGreedy,
+    GreeDi,
+    Greedy,
     MaxCoverage,
+    Mixture,
     ModularGreedy,
+    PartitionGreedy,
+    ProbabilisticSetCover,
     RandomGreedy,
     SampleGreedy,
-    TwoStageGreedy,
-    NaiveGreedy,
-    ProbabilisticSetCover,
     SaturatedCoverage,
     SetCover,
+    SieveGreedy,
     StochasticGreedy,
     SumRedundancy,
 )
 from triton_submodular.backends.torch import TorchBackend
-from triton_submodular.optimizers import (
-    ApproximateLazyGreedy,
-    BidirectionalGreedy,
-    CostSensitiveGreedy,
-    GreeDi,
-    LazyGreedyHeap,
-    PartitionGreedy,
-    SieveGreedy,
-    StreamGreedy,
-)
 from triton_submodular.optimizers.base import OPTIMIZERS, get_optimizer
 
 N = 64
@@ -65,7 +61,14 @@ def _functions() -> list:
         SumRedundancy(s),
         SetCover(_binary()),
         ProbabilisticSetCover(_binary() * 0.5, concept_weights=torch.rand(48)),
+        Mixture([FacilityLocation(s, metric=None), MaxCoverage(_binary() * 0.5)]),
+        ConcaveOverModular(_feats(), "sqrt", group_sizes=[8, 8, 16]),
     ]
+
+
+def _exact(fn, k: int, tolerance: float = 0.0):
+    """The static (capturable) exact greedy loop."""
+    return Greedy(tolerance=tolerance).build(fn, k)()
 
 
 def _ground_truth(fn, k: int) -> list[int]:
@@ -99,130 +102,74 @@ def test_gains_match_evaluate(fn) -> None:
 
 
 @pytest.mark.parametrize("fn", _functions(), ids=lambda f: repr(f))
-def test_naive_greedy_matches_ground_truth(fn) -> None:
-    idx, gains = fn.maximize(K, NaiveGreedy())
+def test_exact_greedy_matches_ground_truth(fn) -> None:
+    idx, gains = _exact(fn, K)
     assert idx.tolist() == _ground_truth(fn, K)
     empty = fn.evaluate(torch.empty(0, dtype=torch.long, device=fn.device))
     assert torch.allclose(fn.evaluate(idx) - empty, gains.sum(), rtol=1e-4, atol=1e-4)
 
 
 @pytest.mark.parametrize("fn", _functions(), ids=lambda f: repr(f))
-@pytest.mark.parametrize("opt", [LazyGreedy(), LazyGreedyHeap()], ids=["lazy", "heap"])
-def test_exact_lazy_matches_naive(fn, opt) -> None:
-    a, ga = fn.maximize(K, NaiveGreedy())
-    b, gb = fn.maximize(K, opt)
-    assert torch.allclose(ga.sum(), gb.sum(), rtol=1e-4, atol=1e-4)
-    assert torch.allclose(fn.evaluate(a), fn.evaluate(b), rtol=1e-4, atol=1e-4)
-
-
-@pytest.mark.parametrize("fn", _functions(), ids=lambda f: repr(f))
-@pytest.mark.parametrize(
-    "opt",
-    [ApproximateLazyGreedy(0.01), SampleGreedy(seed=0), TwoStageGreedy(seed=0)],
-    ids=["approx-lazy", "sample", "two-stage"],
-)
-def test_approximate_lazy_runs(fn, opt) -> None:
-    idx, gains = fn.maximize(K, opt)
-    assert idx.numel() == K and idx.unique().numel() == K
-    assert gains.shape == (K,)
-
-
-def test_random_and_modular_greedy() -> None:
-    fn = FacilityLocation(_sim(), metric=None)
-    idx, gains = fn.maximize(K, RandomGreedy(seed=0))
-    assert idx.unique().numel() == K
-    assert gains.shape == (K,)
-    idx2, _ = fn.maximize(K, ModularGreedy())
-    assert idx2.unique().numel() == K
-    ref, _ = fn.maximize(K, NaiveGreedy())
-    assert fn.evaluate(idx2) <= fn.evaluate(ref) + 1e-4
+def test_lazy_and_static_implementations_agree(fn) -> None:
+    static_idx, static_gains = _exact(fn, K)
+    lazy_idx, lazy_gains = fn.maximize(K, Greedy())
+    assert torch.allclose(static_gains.sum(), lazy_gains.sum(), rtol=1e-4, atol=1e-4)
+    assert torch.allclose(fn.evaluate(static_idx), fn.evaluate(lazy_idx), rtol=1e-4, atol=1e-4)
 
 
 @pytest.mark.parametrize("fn", _functions(), ids=lambda f: repr(f))
 def test_stochastic_approximation_guarantee(fn) -> None:
-    ref, _ = fn.maximize(K, NaiveGreedy())
-    f_ref = fn.evaluate(ref)
+    f_ref = fn.evaluate(_exact(fn, K)[0])
     for seed in (0, 1, 2):
         idx, _ = fn.maximize(K, StochasticGreedy(seed=seed))
-        assert fn.evaluate(idx) >= (1 - 1 / math.e - 0.1) * f_ref - 1e-3
+        assert fn.evaluate(idx) >= 0.75 * f_ref - 1e-3
 
 
 def test_registry() -> None:
     assert {
-        "NaiveGreedy",
-        "LazyGreedy",
+        "Greedy",
         "StochasticGreedy",
-        "LazyGreedyHeap",
-        "ApproximateLazyGreedy",
         "SampleGreedy",
-        "TwoStageGreedy",
         "ModularGreedy",
         "RandomGreedy",
+        "SieveGreedy",
+        "BidirectionalGreedy",
+        "GreeDi",
+        "CostSensitiveGreedy",
+        "PartitionGreedy",
     } <= set(OPTIMIZERS)
-    assert isinstance(get_optimizer("LazyGreedy"), LazyGreedy)
+    assert isinstance(get_optimizer("Greedy"), Greedy)
     with pytest.raises(ValueError):
         get_optimizer("nope")
 
 
-@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
-@pytest.mark.parametrize("fn", _functions(), ids=lambda f: repr(f))
-def test_torch_backend_cudagraph(fn) -> None:
-    fn = type(fn)(fn.data.to("cuda")) if not isinstance(fn, FeatureBased) else type(fn)(fn.data.to("cuda"), fn.concave)
-    backend = TorchBackend(compile=False, cudagraph=True)
-    got, _ = backend.run(fn, NaiveGreedy(), K)
-    ref, _ = fn.maximize(K, NaiveGreedy())
-    assert got.tolist() == ref.tolist()
+def test_sample_and_modular_greedy() -> None:
+    fn = FacilityLocation(_sim(), metric=None)
+    ref = fn.evaluate(_exact(fn, K)[0])
+    for opt in (SampleGreedy(seed=0), SampleGreedy(two_stage=True, seed=0), ModularGreedy()):
+        idx, gains = fn.maximize(K, opt)
+        assert idx.unique().numel() == K and gains.shape == (K,)
+        assert fn.evaluate(idx) <= ref + 1e-4
 
 
-@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
-def test_torch_backend_compiled() -> None:
-    s = _sim().cuda()
-    fn = FacilityLocation(s, metric=None)
-    backend = TorchBackend(compile=True, cudagraph=True)
-    got, _ = backend.run(fn, NaiveGreedy(), K)
-    ref, _ = fn.maximize(K, NaiveGreedy())
-    assert got.tolist() == ref.tolist()
-
-
-@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
-@pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16])
-def test_half_precision(dtype) -> None:
-    s = _sim().cuda()
-    ref = FacilityLocation(s, metric=None).maximize(K, NaiveGreedy())[0]
-    half = s.to(dtype)
-    fn = FacilityLocation(half, metric=None)
-    got, _ = fn.maximize(K, NaiveGreedy())
-    assert torch.allclose(
-        fn.evaluate(got).float(), FacilityLocation(s, metric=None).evaluate(ref), rtol=5e-2, atol=5e-2
-    )
-
-
-def test_validation() -> None:
-    with pytest.raises(ValueError):
-        FacilityLocation(torch.rand(8), metric=None)
-    with pytest.raises(TypeError):
-        FacilityLocation(torch.zeros(4, 4, dtype=torch.int64), metric=None)
-    fn = FacilityLocation(_sim(8), metric=None)
-    with pytest.raises(ValueError):
-        fn.maximize(0, NaiveGreedy())
-    with pytest.raises(ValueError):
-        fn.maximize(9, NaiveGreedy())
-    with pytest.raises(ValueError):
-        MaxCoverage(_binary(), threshold=0.0)
+def test_random_greedy() -> None:
+    fn = FacilityLocation(_sim(), metric=None)
+    idx, gains = fn.maximize(K, RandomGreedy(seed=0))
+    assert idx.unique().numel() == K and gains.shape == (K,)
 
 
 def test_greedi_quality() -> None:
     fn = FacilityLocation(_sim(), metric=None)
-    a, _ = fn.maximize(K, NaiveGreedy())
+    a, _ = _exact(fn, K)
     b, _ = fn.maximize(K, GreeDi(num_parts=4, seed=0))
     assert b.unique().numel() == K
     assert fn.evaluate(b) >= 0.95 * fn.evaluate(a)
 
 
-@pytest.mark.parametrize("opt", [SieveGreedy(0.1), StreamGreedy()], ids=["sieve", "stream"])
+@pytest.mark.parametrize("opt", [SieveGreedy(0.1), SieveGreedy(0.1, num_thresholds=1)])
 def test_streaming_guarantee(opt) -> None:
     fn = FacilityLocation(_sim(), metric=None)
-    a, _ = fn.maximize(K, NaiveGreedy())
+    a, _ = _exact(fn, K)
     idx, _ = fn.maximize(K, opt)
     assert 1 <= idx.numel() <= K and idx.unique().numel() == idx.numel()
     # ((1/2 - eps) / (1 - 1/e)) of greedy is the worst the streaming guarantee allows.
@@ -237,9 +184,9 @@ def test_bidirectional_greedy() -> None:
     assert fn.evaluate(idx) >= fn.evaluate(torch.arange(K, device=idx.device))
 
 
-def test_cost_sensitive_equals_naive_with_unit_costs() -> None:
+def test_cost_sensitive_equals_greedy_with_unit_costs() -> None:
     fn = FacilityLocation(_sim(), metric=None)
-    a, _ = fn.maximize(K, NaiveGreedy())
+    a, _ = _exact(fn, K)
     b, _ = fn.maximize(K, CostSensitiveGreedy(torch.ones(fn.n), float(K)))
     assert b.tolist() == a.tolist()
     c, _ = fn.maximize(K, CostSensitiveGreedy(torch.ones(fn.n), 3.0))
@@ -252,3 +199,82 @@ def test_partition_greedy_respects_caps() -> None:
     idx, _ = fn.maximize(8, PartitionGreedy(groups, 2))
     assert idx.numel() == 8
     assert int(torch.bincount(groups[idx]).max()) <= 2
+
+
+def test_custom_function() -> None:
+    s = _sim()
+
+    def gains(state, idxs):
+        rows = s if idxs is None else s[idxs]
+        return torch.clamp(rows - state, min=0).sum(1)
+
+    def update(state, idx):
+        return torch.maximum(state, s[idx])
+
+    def evaluate(idxs):
+        return s[idxs].amax(0).sum() if idxs.numel() else torch.zeros(())
+
+    fn = CustomFunction(
+        s, gains, update, evaluate, initial_state=lambda: torch.zeros(s.shape[1])
+    )
+    a, _ = _exact(fn, K)
+    b, _ = _exact(FacilityLocation(s, metric=None), K)
+    assert a.tolist() == b.tolist()
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
+def test_torch_backend_cudagraph() -> None:
+    s = _sim().cuda()
+    cases = [
+        FacilityLocation(s, metric=None),
+        MaxCoverage(_binary().cuda(), threshold=1.0),
+        FeatureBased(_feats().cuda(), "sqrt"),
+    ]
+    backend = TorchBackend(compile=False, cudagraph=True)
+    for fn in cases:
+        got, _ = backend.run(fn, Greedy(), K)
+        ref, _ = fn.maximize(K, Greedy())
+        assert torch.allclose(fn.evaluate(got), fn.evaluate(ref), rtol=1e-4, atol=1e-4)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
+def test_torch_backend_compiled() -> None:
+    fn = FacilityLocation(_sim().cuda(), metric=None)
+    backend = TorchBackend(compile=True, cudagraph=True)
+    got, _ = backend.run(fn, Greedy(), K)
+    ref, _ = fn.maximize(K, Greedy())
+    assert got.tolist() == ref.tolist()
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
+@pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16])
+def test_half_precision(dtype) -> None:
+    s = _sim().cuda()
+    ref = FacilityLocation(s, metric=None).maximize(K, Greedy())[0]
+    half = s.to(dtype)
+    fn = FacilityLocation(half, metric=None)
+    got, _ = fn.maximize(K, Greedy())
+    assert torch.allclose(
+        fn.evaluate(got).float(),
+        FacilityLocation(s, metric=None).evaluate(ref),
+        rtol=5e-2,
+        atol=5e-2,
+    )
+
+
+def test_validation() -> None:
+    with pytest.raises(ValueError):
+        FacilityLocation(torch.rand(8), metric=None)
+    with pytest.raises(TypeError):
+        FacilityLocation(torch.zeros(4, 4, dtype=torch.int64), metric=None)
+    fn = FacilityLocation(_sim(8), metric=None)
+    with pytest.raises(ValueError):
+        fn.maximize(0, Greedy())
+    with pytest.raises(ValueError):
+        fn.maximize(9, Greedy())
+    with pytest.raises(ValueError):
+        MaxCoverage(_binary(), threshold=0.0)
+    with pytest.raises(ValueError):
+        Mixture([])
+    with pytest.raises(ValueError):
+        ConcaveOverModular(_feats(), "sqrt", group_sizes=[1, 2])

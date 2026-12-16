@@ -17,7 +17,7 @@ from triton_submodular import (
     FeatureBased,
     GraphCut,
     MaxCoverage,
-    NaiveGreedy,
+    Greedy,
     ProbabilisticSetCover,
     SaturatedCoverage,
     SetCover,
@@ -57,7 +57,7 @@ def test_apricot_facility_location(k: int) -> None:
     s = _sim_np()
     ref = apricot.FacilityLocationSelection(k, metric="precomputed").fit(s).ranking
     fn = FacilityLocation(torch.from_numpy(s).to(DEVICE), metric=None)
-    got, _ = fn.maximize(k, NaiveGreedy())
+    got, _ = fn.maximize(k, Greedy())
     assert _close(fn.evaluate(got), fn.evaluate(torch.as_tensor(ref, device=DEVICE)))
 
 
@@ -65,7 +65,7 @@ def test_apricot_max_coverage() -> None:
     x = _binary_np()
     ref = apricot.MaxCoverageSelection(K).fit(x).ranking
     fn = MaxCoverage(torch.from_numpy(x).to(DEVICE), threshold=1.0)
-    got, _ = fn.maximize(K, NaiveGreedy())
+    got, _ = fn.maximize(K, Greedy())
     assert _close(fn.evaluate(got), fn.evaluate(torch.as_tensor(ref, device=DEVICE)))
 
 
@@ -75,7 +75,7 @@ def test_apricot_saturated_coverage() -> None:
         apricot.SaturatedCoverageSelection(K, metric="precomputed", alpha=0.5).fit(s).ranking
     )
     fn = SaturatedCoverage(torch.from_numpy(s).to(DEVICE), alpha=0.5, metric=None)
-    got, _ = fn.maximize(K, NaiveGreedy())
+    got, _ = fn.maximize(K, Greedy())
     assert _close(fn.evaluate(got), fn.evaluate(torch.as_tensor(ref, device=DEVICE)))
 
 
@@ -83,7 +83,7 @@ def test_apricot_sum_redundancy() -> None:
     s = _sim_np()
     ref = apricot.SumRedundancySelection(K, metric="precomputed").fit(s).ranking
     fn = SumRedundancy(torch.from_numpy(s).to(DEVICE))
-    got, _ = fn.maximize(K, NaiveGreedy())
+    got, _ = fn.maximize(K, Greedy())
     assert _close(fn.evaluate(got), fn.evaluate(torch.as_tensor(ref, device=DEVICE)))
 
 
@@ -91,7 +91,7 @@ def test_apricot_feature_based() -> None:
     x = _feat_np()
     ref = apricot.FeatureBasedSelection(K, concave_func="sqrt").fit(x).ranking
     fn = FeatureBased(torch.from_numpy(x).to(DEVICE), "sqrt")
-    got, _ = fn.maximize(K, NaiveGreedy())
+    got, _ = fn.maximize(K, Greedy())
     assert _close(fn.evaluate(got), fn.evaluate(torch.as_tensor(ref, device=DEVICE)))
 
 
@@ -110,7 +110,7 @@ def test_submodlib_facility_location() -> None:
     )
     ref_idx = _submodlib_idx(ref.maximize(K, optimizer="LazyGreedy"))
     fn = FacilityLocation(torch.from_numpy(s.astype("float32")).to(DEVICE), metric=None)
-    got, _ = fn.maximize(K, NaiveGreedy())
+    got, _ = fn.maximize(K, Greedy())
     assert _close(fn.evaluate(got), fn.evaluate(torch.as_tensor(ref_idx, device=DEVICE)))
 
 
@@ -119,7 +119,7 @@ def test_submodlib_graph_cut() -> None:
     ref = submodlib.GraphCutFunction(n=N, mode="dense", lambdaVal=1.0, ggsijs=s)
     ref_idx = _submodlib_idx(ref.maximize(K, optimizer="LazyGreedy"))
     fn = GraphCut(torch.from_numpy(s.astype("float32")).to(DEVICE), metric=None)
-    got, _ = fn.maximize(K, NaiveGreedy())
+    got, _ = fn.maximize(K, Greedy())
     assert _close(fn.evaluate(got), fn.evaluate(torch.as_tensor(ref_idx, device=DEVICE)))
 
 
@@ -130,7 +130,7 @@ def test_submodlib_set_cover() -> None:
     ref = submodlib.SetCoverFunction(n=N, cover_set=cover, num_concepts=48, concept_weights=w)
     ref_idx = _submodlib_idx(ref.maximize(K, optimizer="LazyGreedy"))
     fn = SetCover(torch.from_numpy(x).to(DEVICE), concept_weights=torch.from_numpy(w))
-    got, _ = fn.maximize(K, NaiveGreedy())
+    got, _ = fn.maximize(K, Greedy())
     assert _close(fn.evaluate(got), fn.evaluate(torch.as_tensor(ref_idx, device=DEVICE)))
 
 
@@ -142,5 +142,5 @@ def test_submodlib_probabilistic_set_cover() -> None:
     )
     ref_idx = _submodlib_idx(ref.maximize(K, optimizer="LazyGreedy"))
     fn = ProbabilisticSetCover(torch.from_numpy(p).to(DEVICE), concept_weights=torch.from_numpy(w))
-    got, _ = fn.maximize(K, NaiveGreedy())
+    got, _ = fn.maximize(K, Greedy())
     assert _close(fn.evaluate(got), fn.evaluate(torch.as_tensor(ref_idx, device=DEVICE)))

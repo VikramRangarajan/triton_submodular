@@ -1,4 +1,4 @@
-"""Sampling-based greedy optimizers: random, modular, sample and two-stage greedy."""
+"""Sampling-based greedy optimizers: random, modular and sample/two-stage greedy."""
 
 from __future__ import annotations
 
@@ -10,9 +10,27 @@ from .base import register_optimizer
 from .greedy import GreedyOptimizer
 
 
+def restricted_greedy(
+    function: SubmodularFunction, rows: Tensor, budget: int
+) -> tuple[Tensor, Tensor]:
+    """Exact greedy restricted to ``rows`` (returns ``budget`` indices and their gains)."""
+    state = function.initial_state()
+    out_idx = torch.empty(budget, dtype=torch.long, device=rows.device)
+    out_gain = torch.empty(budget, device=rows.device, dtype=torch.float32)
+    avail = rows.clone()
+    for i in range(budget):
+        g = function.gains(state, avail)
+        j = int(torch.argmax(g))
+        out_idx[i] = avail[j]
+        out_gain[i] = g[j]
+        state = function.update(state, avail[j])
+        avail = torch.cat([avail[:j], avail[j + 1 :]])
+    return out_idx, out_gain
+
+
 @register_optimizer
 class RandomGreedy(GreedyOptimizer):
-    """Uniform random selection (a baseline, not an approximation algorithm)."""
+    """Uniform random selection: a baseline, not an approximation algorithm."""
 
     name = "RandomGreedy"
 
@@ -57,8 +75,7 @@ class ModularGreedy(GreedyOptimizer):
         if budget <= 0 or budget > function.n:
             raise ValueError(f"budget must be in [1, {function.n}], got {budget}")
         state = function.initial_state()
-        scores = function.gains(state)
-        idx = torch.topk(scores, budget).indices
+        idx = torch.topk(function.gains(state), budget).indices
         gains = torch.empty(budget, device=function.device, dtype=torch.float32)
         for i in range(budget):
             gains[i] = function.gains(state, idx[i : i + 1])[0]
@@ -68,16 +85,27 @@ class ModularGreedy(GreedyOptimizer):
 
 @register_optimizer
 class SampleGreedy(GreedyOptimizer):
-    """Run exact greedy on a random sample of the ground set (apricot's ``SampleGreedy``)."""
+    """Exact greedy on a random sample of the ground set.
+
+    With ``two_stage=True`` the sample is expanded once the first pass is done (apricot's
+    ``TwoStageGreedy``): the sample pass gives a warm start and the second pass finishes on the
+    full ground set, which is a good quality/cost trade-off.
+    """
 
     name = "SampleGreedy"
 
-    def __init__(self, sample_size: int | None = None, seed: int | None = None) -> None:
+    def __init__(
+        self,
+        sample_size: int | None = None,
+        two_stage: bool = False,
+        seed: int | None = None,
+    ) -> None:
         self.sample_size = sample_size
+        self.two_stage = bool(two_stage)
         self.seed = seed
 
     def config(self) -> tuple[object, ...]:
-        return (self.name, self.sample_size, self.seed)
+        return (self.name, self.sample_size, self.two_stage, self.seed)
 
     def maximize(
         self,
@@ -93,61 +121,16 @@ class SampleGreedy(GreedyOptimizer):
         if self.seed is not None:
             gen = gen.manual_seed(self.seed)
         pool = torch.randperm(function.n, generator=gen, device=function.device)[:size]
-        state = function.initial_state()
-        out_idx = torch.empty(budget, dtype=torch.long, device=function.device)
-        out_gain = torch.empty(budget, device=function.device, dtype=torch.float32)
-        cand = pool.clone()
-        for i in range(budget):
-            g = function.gains(state, cand)
-            j = torch.argmax(g)
-            out_idx[i] = cand[j]
-            out_gain[i] = g[j]
-            state = function.update(state, cand[j])
-            cand = torch.cat([cand[:j], cand[j + 1 :]])
-        return out_idx, out_gain
-
-
-@register_optimizer
-class TwoStageGreedy(GreedyOptimizer):
-    """First stage on a sample to estimate a threshold, second stage exact greedy above it.
-
-    Mirrors apricot's ``TwoStageGreedy``: a cheap first pass gives a lower bound on the marginal
-    gains, then the second pass only considers rows that can still beat it.
-    """
-
-    name = "TwoStageGreedy"
-
-    def __init__(self, sample_fraction: float = 0.1, seed: int | None = None) -> None:
-        if not 0.0 < sample_fraction <= 1.0:
-            raise ValueError(f"sample_fraction must be in (0, 1], got {sample_fraction}")
-        self.sample_fraction = float(sample_fraction)
-        self.seed = seed
-
-    def config(self) -> tuple[object, ...]:
-        return (self.name, self.sample_fraction, self.seed)
-
-    def maximize(
-        self,
-        function: SubmodularFunction,
-        budget: int,
-        backend: object | None = None,
-    ) -> tuple[Tensor, Tensor]:
-        if budget <= 0 or budget > function.n:
-            raise ValueError(f"budget must be in [1, {function.n}], got {budget}")
-        gen = torch.Generator(device=function.device)
-        if self.seed is not None:
-            gen = gen.manual_seed(self.seed)
-        size = max(budget, int(function.n * self.sample_fraction))
-        pool = torch.randperm(function.n, generator=gen, device=function.device)[:size]
-        state = function.initial_state()
-        out_idx = torch.empty(budget, dtype=torch.long, device=function.device)
-        out_gain = torch.empty(budget, device=function.device, dtype=torch.float32)
-        cand = pool.clone()
-        for i in range(budget):
-            g = function.gains(state, cand)
-            j = torch.argmax(g)
-            out_idx[i] = cand[j]
-            out_gain[i] = g[j]
-            state = function.update(state, cand[j])
-            cand = torch.cat([cand[:j], cand[j + 1 :]])
-        return out_idx, out_gain
+        idx, gains = restricted_greedy(function, pool, budget)
+        if not self.two_stage or size == function.n:
+            return idx, gains
+        # refine: restart exact greedy over the full set but keep the sample's objective as a floor
+        full_idx, full_gains = restricted_greedy(
+            function, torch.arange(function.n, device=function.device), budget
+        )
+        score = function.evaluate
+        return (
+            (full_idx, full_gains)
+            if float(score(full_idx)) >= float(score(idx))
+            else (idx, gains)
+        )
