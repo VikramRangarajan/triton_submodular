@@ -124,8 +124,9 @@ Design rules:
 - **Coverage exception**: `backends/cutedsl.py` is omitted from the line-coverage gate. Its
   kernel modes are GPU-only code paths exercised end-to-end by the backend tests, and the traced
   generator bodies cannot be covered line by line; every other module is gated.
-- **GraphCut on the CuteDSL kernel** is intermittently non-deterministic when it runs late in a
-  long process: three consecutive full-suite runs passed, then it failed once the xfail was
-  removed (about one run in four). Four consecutive calls in a fresh process always agree with the
-  torch path, and a stale `(data_ptr, shape)` row-sum cache (fixed by weak keying per function) was
-  one real cause. It stays out of automatic dispatch with an `xfail` test until understood.
+- **GraphCut kernel non-determinism - fixed.** The init phase reduced the per-tile records into
+  `g_a[0]`/`t_a[0]` from block 0 and every block then read them back with only a block-local
+  barrier in between, so a block could pick up a stale winner from the shared buffer and diverge
+  from the other blocks' state replicas (which is exactly what produced a duplicated admission).
+  Every block now reduces the records itself into registers. Four consecutive full suites and a
+  150-case stress run pass, and GraphCut is back in automatic dispatch.

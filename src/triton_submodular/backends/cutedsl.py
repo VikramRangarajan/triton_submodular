@@ -501,23 +501,21 @@ def _build(m: int, w: int, blk: int, mode: int, thr: float, sweep: bool = False)
         cute.arch.sync_threads()
         phase = _grid_sync(bar, phase, T, leader)
 
-        if leader:
-            bv = big
-            bi = imax
-            t = cutlass.Int32(0)
-            while t < T:
-                better = cutlass.Boolean(g_a[t] > bv) | (
-                    cutlass.Boolean(g_a[t] == bv) & cutlass.Boolean(t_a[t] < bi)
-                )
-                if better:
-                    bv = g_a[t]  # type: ignore[assignment]
-                    bi = t_a[t]  # type: ignore[assignment]
-                t += 1
-            g_a[0] = bv
-            t_a[0] = bi
-        cute.arch.sync_threads()
-        v = t_a[0]
-        g0 = g_a[0]
+        # every block reduces the per-tile records itself: writing the winner to g_a[0] and
+        # reading it back would race, since there is no grid barrier between the two
+        bv = big
+        bi = imax
+        t = cutlass.Int32(0)
+        while t < T:
+            better = cutlass.Boolean(g_a[t] > bv) | (
+                cutlass.Boolean(g_a[t] == bv) & cutlass.Boolean(t_a[t] < bi)
+            )
+            if better:
+                bv = g_a[t]  # type: ignore[assignment]
+                bi = t_a[t]  # type: ignore[assignment]
+            t += 1
+        v = bi
+        g0 = bv
         if cutlass.Boolean(tidx == 0):
             if cutlass.Boolean(bidx == 0):
                 sout[0] = v
@@ -1183,9 +1181,7 @@ def supports(function, optimizer: object = None) -> bool:
     if not isinstance(opt, (Greedy, StochasticGreedy)):
         return False
     spec = _spec(function)
-    # GraphCut (mode 1) stays out of auto dispatch: the kernel is intermittently
-    # non-deterministic when it runs late in a long process (docs/PARITY.md).
-    if spec is None or spec[0] not in (0, 3):
+    if spec is None:
         return False
     if not available():
         return False

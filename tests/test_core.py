@@ -544,11 +544,6 @@ def test_cutedsl_backend_matches_torch() -> None:
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
-@pytest.mark.xfail(
-    reason="GraphCut kernel is intermittently non-deterministic late in a long process "
-    "(about 1 full-suite run in 4); excluded from auto dispatch until fixed",
-    strict=False,
-)
 def test_cutedsl_graph_cut_matches_torch() -> None:
     from triton_submodular.backends import cutedsl
     from triton_submodular.backends.cutedsl import CuteDSLBackend
