@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import weakref
 from collections.abc import Callable
 from functools import cache
 from typing import Any
@@ -942,7 +943,9 @@ def _build_stoch(m: int, w: int, blk: int, mode: int, thr: float, budget: int, s
 
 _BUFS: dict[tuple, tuple] = {}
 _FNS: dict[tuple, Callable[..., Any]] = {}
-_RS: dict[tuple, Tensor] = {}
+# keyed weakly by the function: (data_ptr, shape) can be reused by a freed tensor, which would
+# silently serve another function's row sums
+_RS: weakref.WeakKeyDictionary[object, Tensor] = weakref.WeakKeyDictionary()
 STATS: dict[str, float] = {}
 _SBUFS: dict[tuple, tuple] = {}
 _SFNS: dict[tuple, Callable[..., Any]] = {}
@@ -1042,11 +1045,10 @@ def maximize(function, budget: int, optimizer: object = None, **kwargs):
     mode, thr = _spec(function)
     rs_host = None
     if mode == 1:
-        fn_key = (function.data.data_ptr(), function.data.shape)
-        rs_host = _RS.get(fn_key)
+        rs_host = _RS.get(function)
         if rs_host is None:
-            rs_host = function.data.sum(1).contiguous()
-            _RS[fn_key] = rs_host
+            rs_host = function.data.float().sum(1).contiguous()
+            _RS[function] = rs_host
     s = function.data
     n, m = s.shape
     dev = s.device
@@ -1105,11 +1107,10 @@ def maximize_stochastic(function, budget: int, **kwargs):
     key, bufs = _stoch_workspace(n, m, budget, dev, t, ssize, mode, thr)
     samples = _stoch_samples(n, budget, dev, ssize, epsilon, seed)
     if mode == 1:
-        key_rs = (s.data_ptr(), s.shape)
-        rs_host = _RS.get(key_rs)
+        rs_host = _RS.get(function)
         if rs_host is None:
-            rs_host = s.sum(1).contiguous()
-            _RS[key_rs] = rs_host
+            rs_host = s.float().sum(1).contiguous()
+            _RS[function] = rs_host
         bufs[0].copy_(rs_host)
     bufs[2].copy_(samples.reshape(-1))
     s1 = s.reshape(-1)
@@ -1158,8 +1159,8 @@ def supports(function, optimizer: object = None) -> bool:
     if not isinstance(opt, (Greedy, StochasticGreedy)):
         return False
     spec = _spec(function)
-    # GraphCut (mode 1) is reachable explicitly, but it is excluded from auto dispatch until the
-    # re-entrancy issue seen when the kernel runs after other backends in one process is fixed.
+    # GraphCut (mode 1) is reachable explicitly, but is excluded from auto dispatch: it can
+    # duplicate an admission when the kernel runs late in a long process (see docs/PARITY.md).
     if spec is None or spec[0] not in (0, 3):
         return False
     if not available():

@@ -108,12 +108,13 @@ Design rules:
 
 ## Open issues
 
-- **GraphCut on the CuteDSL kernel** can duplicate one admission when it runs after other backends
-  in the same process (observed once in the full suite, not reproducible in isolation, where four
-  consecutive runs agreed with the torch path). It is therefore excluded from automatic dispatch
-  and covered by an `xfail` test until the re-entrancy interaction is understood.
 - **Host synchronisation in the native fallback** is gone from `Greedy` (on CUDA), `restricted_greedy`,
   `CostSensitiveGreedy` and `PartitionGreedy`; `BidirectionalGreedy` still reads one boolean per
   element because double greedy evaluates arbitrary shrinking sets, which the index-based
   `evaluate` cannot express without a host round-trip. A masked-set evaluate or `torch.while_loop`
   formulation is the fix.
+- **GraphCut on the CuteDSL kernel** is intermittently non-deterministic when it runs late in a
+  long process (about one full-suite run in three; four consecutive calls in a fresh process always
+  agree with the torch path). A stale `(data_ptr, shape)` row-sum cache was one real cause and is
+  fixed by weak keying per function, but the flake persists, so GraphCut stays out of automatic
+  dispatch and the case is an `xfail` test.
