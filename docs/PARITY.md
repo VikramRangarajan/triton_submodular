@@ -105,3 +105,15 @@ Design rules:
 4. Streaming and knapsack/sparsity constraints.
 5. CuteDSL backend for the hot (function, optimizer) pairs, fp32 then fp16/bf16.
 6. Benchmarks (A40), docs, 100% coverage gate, type-check gate.
+
+## Open issues
+
+- **GraphCut on the CuteDSL kernel** can duplicate one admission when it runs after other backends
+  in the same process (observed once in the full suite, not reproducible in isolation, where four
+  consecutive runs agreed with the torch path). It is therefore excluded from automatic dispatch
+  and covered by an `xfail` test until the re-entrancy interaction is understood.
+- **Host synchronisation in the native fallback** is gone from `Greedy` (on CUDA), `restricted_greedy`,
+  `CostSensitiveGreedy` and `PartitionGreedy`; `BidirectionalGreedy` still reads one boolean per
+  element because double greedy evaluates arbitrary shrinking sets, which the index-based
+  `evaluate` cannot express without a host round-trip. A masked-set evaluate or `torch.while_loop`
+  formulation is the fix.

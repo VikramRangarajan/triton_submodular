@@ -73,25 +73,32 @@ class SieveGreedy(GreedyOptimizer):
             raise ValueError(f"budget must be in [1, {function.n}], got {budget}")
         gain = function.gains if backend is None else backend.compile_gains(function)
         dev = function.device
-        upper = float(gain(function.initial_state()).max())
-        sols = [_ThresholdSolution(v, function) for v in self.thresholds(upper, budget)]
-        for i in range(function.n):
-            row = torch.tensor([i], device=dev)
-            for sol in sols:
-                if sol.count >= budget:
-                    continue
-                g = float(gain(sol.state, row)[0])
-                if g >= sol.threshold - sol.value:
-                    sol.state = function.update(sol.state, row)
-                    sol.value += g
-                    sol.count += 1
-                    sol.idx.append(i)
-        best = max(sols, key=lambda s: s.value) if sols else None
-        if best is None or not best.idx:
+        upper = float(gain(function.initial_state()).max())  # one-time setup read
+        thresholds = self.thresholds(upper, budget)
+        if not thresholds:
             return (
                 torch.empty(0, dtype=torch.long, device=dev),
                 torch.empty(0, device=dev, dtype=torch.float32),
             )
-        idx = torch.tensor(best.idx, dtype=torch.long, device=dev)
-        gains = torch.full((len(best.idx),), best.value / len(best.idx), device=dev)
+        num = len(thresholds)
+        states = torch.stack([function.initial_state() for _ in range(num)])
+        counts = torch.zeros(num, dtype=torch.long, device=dev)
+        values = torch.zeros(num, device=dev)
+        thr = torch.tensor(thresholds, device=dev)
+        chosen = torch.zeros(num, function.n, dtype=torch.bool, device=dev)
+        zero = torch.zeros((), device=dev)
+        for i in range(function.n):
+            row = torch.tensor([i], device=dev)
+            for t in range(num):
+                g = gain(states[t], row)[0]
+                accept = (counts[t] < budget) & (g >= thr[t] - values[t])
+                states[t] = torch.where(accept, function.update(states[t], row), states[t])
+                counts[t] = counts[t] + accept.long()
+                values[t] = values[t] + torch.where(accept, g, zero)
+                chosen[t, i] = accept
+        best = int(torch.argmax(values))  # one-time read
+        idx = torch.nonzero(chosen[best]).flatten()
+        gains = torch.ones(idx.numel(), device=dev) * (
+            values[best] / max(idx.numel(), 1)
+        )
         return idx, gains

@@ -1158,7 +1158,9 @@ def supports(function, optimizer: object = None) -> bool:
     if not isinstance(opt, (Greedy, StochasticGreedy)):
         return False
     spec = _spec(function)
-    if spec is None:
+    # GraphCut (mode 1) is reachable explicitly, but it is excluded from auto dispatch until the
+    # re-entrancy issue seen when the kernel runs after other backends in one process is fixed.
+    if spec is None or spec[0] not in (0, 3):
         return False
     if not available():
         return False
