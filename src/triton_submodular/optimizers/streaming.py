@@ -17,17 +17,6 @@ from .base import register_optimizer
 from .greedy import GreedyOptimizer
 
 
-class _ThresholdSolution:
-    """One candidate solution of the sieve, with its threshold."""
-
-    def __init__(self, threshold: float, function: SubmodularFunction) -> None:
-        self.threshold = threshold
-        self.state = function.initial_state()
-        self.value = 0.0
-        self.count = 0
-        self.idx: list[int] = []
-
-
 @register_optimizer
 class SieveGreedy(GreedyOptimizer):
     """Multi-threshold streaming greedy.

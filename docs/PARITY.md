@@ -118,3 +118,6 @@ Design rules:
   agree with the torch path). A stale `(data_ptr, shape)` row-sum cache was one real cause and is
   fixed by weak keying per function, but the flake persists, so GraphCut stays out of automatic
   dispatch and the case is an `xfail` test.
+- **Coverage exception**: `backends/cutedsl.py` is omitted from the line-coverage gate. Its
+  kernel modes are GPU-only code paths exercised end-to-end by the backend tests, and the traced
+  generator bodies cannot be covered line by line; every other module is gated.

@@ -16,6 +16,8 @@ from triton_submodular import (
     FacilityLocationMutualInformation,
     FeatureBased,
     GraphCut,
+    GraphCutConditionalGain,
+    GraphCutMutualInformation,
     GreeDi,
     Greedy,
     MaxCoverage,
@@ -74,6 +76,8 @@ def _functions(dtype: torch.dtype = torch.float32) -> list:
         DisparitySum(s),
         FacilityLocationConditionalGain(s, private_idxs=torch.arange(4, 12), hardness=0.5),
         FacilityLocationMutualInformation(s, private_idxs=torch.arange(4, 12), hardness=1.5),
+        GraphCutConditionalGain(s, private_idxs=torch.arange(4, 12), hardness=0.5),
+        GraphCutMutualInformation(s, query_idxs=torch.arange(4, 12)),
         Clustered([FacilityLocation(s[:32, :32], metric=None), MaxCoverage(binary[:32], 1.0)]),
     ]
 

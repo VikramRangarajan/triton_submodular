@@ -78,6 +78,11 @@ addopts = "-q"
 [tool.coverage.run]
 source = ["triton_submodular"]
 branch = true
+omit = [
+    # The fused kernel is a CuteDSL generator: its modes are GPU-only paths that are
+    # exercised end-to-end (tests/test_core.py::test_cutedsl_*) rather than line by line.
+    "src/triton_submodular/backends/cutedsl.py",
+]
 
 [tool.coverage.report]
 show_missing = true
