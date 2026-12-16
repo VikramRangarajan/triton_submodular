@@ -67,3 +67,17 @@ backend, `fused` is the CuteDSL kernel; both return the same selection.
 The fused kernel wins in every mode, 2.0x to 10.0x. Sampling benefits most because a token only
 streams `ssize` rows, and the fused kernel does that with warp-per-row scans instead of the many
 small PyTorch kernels the native loop needs.
+
+## Size sweep (facility location)
+
+One A40, `k = max(8, n/8)`, 40 repeats. This is what justifies auto-dispatch preferring the fused
+kernel at *every* size rather than only for large matrices:
+
+| n | k | optimizer | native | fused | speedup |
+|---|---|---|---|---|---|
+| 64 | 8 | Greedy | 140.2 us | 44.0 us | 3.19x |
+| 64 | 8 | StochasticGreedy | 159.0 us | 37.2 us | 4.28x |
+| 256 | 32 | Greedy | 515.9 us | 167.1 us | 3.09x |
+| 256 | 32 | StochasticGreedy | 615.4 us | 111.2 us | 5.53x |
+| 1152 | 144 | Greedy | 3647 us | 795.1 us | 4.59x |
+| 1152 | 144 | StochasticGreedy | 3065 us | 766.4 us | 4.00x |
