@@ -8,14 +8,15 @@ from .functions import DisparitySum as DisparitySum
 from .functions import FacilityLocation as FacilityLocation
 from .functions import FacilityLocationConditionalGain as FacilityLocationConditionalGain
 from .functions import FacilityLocationMutualInformation as FacilityLocationMutualInformation
-from .functions import FeatureBased as FeatureBased
 from .functions import (
     FacilityLocationVariantMutualInformation as FacilityLocationVariantMutualInformation,
 )
+from .functions import FeatureBased as FeatureBased
 from .functions import GraphCut as GraphCut
 from .functions import GraphCutConditionalGain as GraphCutConditionalGain
 from .functions import GraphCutMutualInformation as GraphCutMutualInformation
 from .functions import LogDeterminant as LogDeterminant
+from .functions import LogDeterminantConditionalGain as LogDeterminantConditionalGain
 from .functions import MaxCoverage as MaxCoverage
 from .functions import Mixture as Mixture
 from .functions import ProbabilisticSetCover as ProbabilisticSetCover

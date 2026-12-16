@@ -43,8 +43,9 @@ class LogDeterminant(SubmodularFunction):
     def kernel(self) -> Tensor:
         """The PSD kernel ``L + lambda I`` in float32 (built once)."""
         if self._kernel is None:
-            eye = torch.eye(self.n, device=self.device, dtype=torch.float32)
-            self._kernel = self.data.float() + self.lambda_val * eye
+            # float64 keeps the rank-one updates of a nearly singular kernel accurate
+            eye = torch.eye(self.n, device=self.device, dtype=torch.float64)
+            self._kernel = self.data.double() + self.lambda_val * eye
         return self._kernel
 
     def prepare(self, budget: int) -> None:
@@ -83,7 +84,7 @@ class LogDeterminant(SubmodularFunction):
     # ------------------------------------------------------------------ state
     def initial_state(self) -> Tensor:
         n, k = self.n, self.budget
-        state = torch.zeros(n + n + k + k * k + k * n + 1, device=self.device, dtype=torch.float32)
+        state = torch.zeros(n + n + k + k * k + k * n + 1, device=self.device, dtype=torch.float64)
         c, _, _, _, _, _ = self._unpack(state)
         c.copy_(self.kernel().diagonal())
         return state
@@ -93,10 +94,11 @@ class LogDeterminant(SubmodularFunction):
         # a non-positive Schur complement means the row is linearly dependent: gain -inf
         g = torch.where(c > 0, torch.log(c), torch.full_like(c, float("-inf")))
         g = g.masked_fill(dead > 0, float("-inf"))
+        g = g.float()
         return g if idxs is None else g[idxs]
 
     def update(self, state: Tensor, idx: Tensor) -> Tensor:
-        n, k = self.n, self.budget
+        k = self.budget
         c, dead, sel, m, z_mat, count = self._unpack(state)
         kernel = self.kernel()
         a = idx.reshape(1)
@@ -118,7 +120,7 @@ class LogDeterminant(SubmodularFunction):
         m.sub_(e.unsqueeze(1) * zc.unsqueeze(0))
         m.add_(e.unsqueeze(1) * e.unsqueeze(0) / ca)
         z_mat.index_copy_(0, count.long(), (u / ca).unsqueeze(0))
-        sel.index_copy_(0, count.long(), a.float())
+        sel.index_copy_(0, count.long(), a.to(sel.dtype))
         dead.index_fill_(0, a, 1.0)
         count.add_(1.0)
         return state
@@ -132,4 +134,49 @@ class LogDeterminant(SubmodularFunction):
         sign, logdet = torch.linalg.slogdet(sub)
         if float(sign) <= 0:
             return torch.tensor(float("-inf"), device=self.device)
-        return logdet
+        return torch.as_tensor(logdet, dtype=torch.float32)
+
+
+class LogDeterminantConditionalGain(LogDeterminant):
+    """``f(A|P) = log det(L_{A cup P}) - log det(L_P)`` (submodlib's LogDetCG).
+
+    The private rows are admitted into the initial state, so they are excluded from the
+    selection and every marginal gain is already conditional on ``P``.
+    """
+
+    name = "LogDeterminantConditionalGain"
+
+    def __init__(self, data: Tensor, private_idxs: Tensor, lambda_val: float = 1e-6) -> None:
+        super().__init__(data, lambda_val)
+        idx = torch.as_tensor(private_idxs, dtype=torch.long, device=self.device)
+        if idx.numel() == 0:
+            raise ValueError("private_idxs must be non-empty")
+        if idx.numel() >= self.n:
+            raise ValueError("private_idxs must leave at least one selectable row")
+        self.private_idxs: Tensor = idx
+
+    def prepare(self, budget: int) -> None:
+        # the private rows occupy the same factorisation, so the layout holds |P| more
+        priv = int(self.private_idxs.numel())
+        if budget <= 0 or budget + priv > self.n:
+            raise ValueError(f"budget + private rows must be in [1, {self.n}], got {budget + priv}")
+        super().prepare(budget + priv)
+
+    def initial_state(self) -> Tensor:
+        state = super().initial_state()
+        for i in self.private_idxs.tolist():  # setup-time loop, not in the hot path
+            state = super().update(state, torch.tensor([i], device=self.device))
+        return state
+
+    def evaluate(self, idxs: Tensor) -> Tensor:
+        idxs = self.check_idxs(idxs)
+        priv = self.kernel()[self.private_idxs][:, self.private_idxs]
+        _, log_priv = torch.linalg.slogdet(priv)
+        if idxs.numel() == 0:
+            return torch.zeros((), device=self.device, dtype=torch.float32)
+        all_idx = torch.cat([idxs, self.private_idxs])
+        sub = self.kernel()[all_idx][:, all_idx]
+        sign, logdet = torch.linalg.slogdet(sub)
+        if not bool(sign > 0):
+            return torch.tensor(float("-inf"), device=self.device)
+        return torch.as_tensor(logdet - log_priv, dtype=torch.float32)

@@ -22,6 +22,7 @@ from triton_submodular import (
     GreeDi,
     Greedy,
     LogDeterminant,
+    LogDeterminantConditionalGain,
     MaxCoverage,
     Mixture,
     ModularGreedy,
@@ -47,9 +48,11 @@ K = 16
 
 
 def _sim(n: int = N, seed: int = 0) -> torch.Tensor:
+    """A PSD similarity matrix in [0, 1] (a normalised Gram matrix)."""
     g = torch.Generator().manual_seed(seed)
-    x = torch.rand(n, n, generator=g)
-    return ((x + x.T) / 2).clamp(min=0.05)
+    x = torch.rand(n, 16, generator=g)
+    s = x @ x.T / 16.0
+    return s / s.max().clamp_min(1e-12)
 
 
 def _feats(n: int = N, d: int = 32) -> torch.Tensor:
@@ -85,6 +88,7 @@ def _functions(dtype: torch.dtype = torch.float32) -> list:
         ConcaveOverModular(feats, "sqrt", group_sizes=[8, 8, 16]),
         DisparitySum(s),
         LogDeterminant(s, lambda_val=1e-3),
+        LogDeterminantConditionalGain(s, private_idxs=torch.arange(4), lambda_val=1e-3),
         FacilityLocationConditionalGain(s, private_idxs=torch.arange(4, 12), hardness=0.5),
         FacilityLocationMutualInformation(s, private_idxs=torch.arange(4, 12), hardness=1.5),
         FacilityLocationVariantMutualInformation(s, query_idxs=torch.arange(4, 12)),
@@ -123,9 +127,13 @@ def _check_gains(fn) -> None:
     state = fn.initial_state()
     picked: list[int] = []
     dead = torch.zeros(fn.n, dtype=torch.bool, device=state.device)
+    selectable = torch.isfinite(fn.gains(state))
     for _ in range(8):
         g = fn.gains(state)
         for i in (0, 3, fn.n - 1):
+            if bool(dead[i]) or not bool(selectable[i]):
+                # already selected (or private): the marginal is reported as -inf
+                continue
             base = fn.evaluate(torch.tensor(picked, device=state.device))
             with_i = fn.evaluate(torch.tensor([*picked, i], device=state.device))
             # clamp at -80 so that -inf and an underflowed log(tiny) compare equal:
@@ -165,6 +173,8 @@ def test_lazy_and_static_implementations_agree(fn) -> None:
 @pytest.mark.parametrize("fn", _functions(), ids=lambda f: repr(f))
 def test_stochastic_approximation_guarantee(fn) -> None:
     f_ref = fn.evaluate(_exact(fn, K)[0])
+    if float(f_ref) <= 0:
+        pytest.skip("the (1 - 1/e) guarantee needs a non-negative objective")
     for seed in (0, 1, 2):
         idx, _ = fn.maximize(K, StochasticGreedy(seed=seed))
         assert fn.evaluate(idx) >= 0.75 * f_ref - 1e-3

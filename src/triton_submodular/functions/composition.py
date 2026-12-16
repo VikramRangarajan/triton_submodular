@@ -52,15 +52,25 @@ class Mixture(SubmodularFunction):
                 f"got {len(weights)} weights for {len(functions)} functions"
             )
         self.weights = [float(w) for w in weights]
-        # state sizes are static per function, so the layout can be fixed up front
-        self._sizes = [int(f.initial_state().numel()) for f in functions]
+        self._sizes: list[int] | None = None
+
+    def prepare(self, budget: int) -> None:
+        for f in self.functions:
+            f.prepare(budget)
+        self._sizes = [int(f.initial_state().numel()) for f in self.functions]
+
+    @property
+    def sizes(self) -> list[int]:
+        if self._sizes is None:
+            self._sizes = [int(f.initial_state().numel()) for f in self.functions]
+        return self._sizes
 
     def initial_state(self) -> Tensor:
         return torch.cat([f.initial_state() for f in self.functions])
 
     def gains(self, state: Tensor, idxs: Tensor | None = None) -> Tensor:
         total: Tensor | None = None
-        parts = torch.split(state, self._sizes)
+        parts = torch.split(state, self.sizes)
         for f, w, st in zip(self.functions, self.weights, parts, strict=False):
             g = f.gains(st, idxs) * w
             total = g if total is None else total + g
@@ -68,7 +78,7 @@ class Mixture(SubmodularFunction):
         return total
 
     def update(self, state: Tensor, idx: Tensor) -> Tensor:
-        parts = torch.split(state, self._sizes)
+        parts = torch.split(state, self.sizes)
         return torch.cat([f.update(st, idx) for f, st in zip(self.functions, parts, strict=False)])
 
     def evaluate(self, idxs: Tensor) -> Tensor:
@@ -155,18 +165,29 @@ class Clustered(SubmodularFunction):
         self._offsets = [0]
         for size in self._sizes:
             self._offsets.append(self._offsets[-1] + size)
-        self._state_sizes = [int(f.initial_state().numel()) for f in self.functions]
+        self._state_sizes: list[int] | None = None
         # The members own the real data (their widths may differ); the base only needs a
         # device/dtype and the total ground-set size for index validation.
         super().__init__(self.functions[0].data)
         self.n = self._offsets[-1]
         self.d = sum(f.d for f in self.functions)
 
+    def prepare(self, budget: int) -> None:
+        for f in self.functions:
+            f.prepare(budget)
+        self._state_sizes = [int(f.initial_state().numel()) for f in self.functions]
+
+    @property
+    def state_sizes(self) -> list[int]:
+        if self._state_sizes is None:
+            self._state_sizes = [int(f.initial_state().numel()) for f in self.functions]
+        return self._state_sizes
+
     def initial_state(self) -> Tensor:
         return torch.cat([f.initial_state() for f in self.functions])
 
     def gains(self, state: Tensor, idxs: Tensor | None = None) -> Tensor:
-        parts = torch.split(state, self._state_sizes)
+        parts = torch.split(state, self.state_sizes)
         all_gains = torch.cat(
             [f.gains(st) for f, st in zip(self.functions, parts, strict=False)]
         )
@@ -176,7 +197,7 @@ class Clustered(SubmodularFunction):
         i = int(idx.reshape(-1)[0])
         cluster = max(c for c, off in enumerate(self._offsets[:-1]) if off <= i)
         local = i - self._offsets[cluster]
-        parts = list(torch.split(state, self._state_sizes))
+        parts = list(torch.split(state, self.state_sizes))
         parts[cluster] = self.functions[cluster].update(
             parts[cluster], torch.tensor([local], device=self.device)
         )

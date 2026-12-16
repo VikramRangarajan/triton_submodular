@@ -16,6 +16,7 @@ from .facility_location import FacilityLocation as FacilityLocation
 from .feature_based import FeatureBased as FeatureBased
 from .graph_cut import GraphCut as GraphCut
 from .log_determinant import LogDeterminant as LogDeterminant
+from .log_determinant import LogDeterminantConditionalGain as LogDeterminantConditionalGain
 from .max_coverage import MaxCoverage as MaxCoverage
 from .mutual_information import (
     FacilityLocationConditionalGain as FacilityLocationConditionalGain,
@@ -23,9 +24,9 @@ from .mutual_information import (
 from .mutual_information import (
     FacilityLocationMutualInformation as FacilityLocationMutualInformation,
 )
-from .mutual_information import GraphCutConditionalGain as GraphCutConditionalGain
-from .mutual_information import GraphCutMutualInformation as GraphCutMutualInformation
 from .mutual_information import (
     FacilityLocationVariantMutualInformation as FacilityLocationVariantMutualInformation,
 )
+from .mutual_information import GraphCutConditionalGain as GraphCutConditionalGain
+from .mutual_information import GraphCutMutualInformation as GraphCutMutualInformation
 from .redundancy import SumRedundancy as SumRedundancy

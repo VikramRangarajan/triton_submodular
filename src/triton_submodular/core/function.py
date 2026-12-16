@@ -61,7 +61,7 @@ class SubmodularFunction(ABC):
         self.dtype: torch.dtype = data.dtype
 
     # ------------------------------------------------------------------ state
-    def prepare(self, budget: int) -> None:
+    def prepare(self, budget: int) -> None:  # noqa: B027 - optional hook, intentionally not abstract
         """Hook called by the optimizer before a run, for functions whose state layout depends
         on the budget (e.g. those that keep a ``budget x budget`` factor). Default: nothing."""
 
