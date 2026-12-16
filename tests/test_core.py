@@ -428,3 +428,31 @@ def test_bidirectional_randomized() -> None:
     fn = SumRedundancy(_sim())
     idx, gains = fn.maximize(K, BidirectionalGreedy(randomized=True, seed=0))
     assert idx.numel() == gains.numel()
+
+
+def test_mutual_information_validation() -> None:
+    s = _sim()
+    with pytest.raises(ValueError):
+        FacilityLocationConditionalGain(torch.rand(8, 4), private_idxs=torch.arange(2))
+    with pytest.raises(ValueError):
+        FacilityLocationConditionalGain(s)
+    with pytest.raises(ValueError):
+        FacilityLocationConditionalGain(s, private_idxs=torch.arange(2), private_sijs=s)
+    with pytest.raises(ValueError):
+        FacilityLocationConditionalGain(s, private_idxs=torch.empty(0, dtype=torch.long))
+    with pytest.raises(ValueError):
+        FacilityLocationConditionalGain(s, private_sijs=torch.rand(4, 4))
+    with pytest.raises(ValueError):
+        FacilityLocationConditionalGain(s, private_idxs=torch.arange(2), hardness=0.0)
+
+
+def test_mutual_information_private_forms_agree() -> None:
+    s = _sim()
+    a = FacilityLocationMutualInformation(s, private_idxs=torch.arange(4), hardness=1.5)
+    b = FacilityLocationMutualInformation(s, private_sijs=s[:, :4], hardness=1.5)
+    st = a.initial_state()
+    assert torch.allclose(a.gains(st), b.gains(st), rtol=1e-5, atol=1e-5)
+    # hardness 0 makes conditional gain collapse to plain facility location
+    cg = FacilityLocationConditionalGain(s, private_idxs=torch.arange(4), hardness=1e-6)
+    fl = FacilityLocation(s, metric=None)
+    assert torch.allclose(cg.gains(st), fl.gains(st), rtol=1e-4, atol=1e-4)
