@@ -279,6 +279,15 @@ scores), and a value assigned inside a staged branch was not visible after it. W
 stochastic kernel now reproduces the Triton implementation's selections exactly (128/128 and 512/512
 for k=128 and k=512 at n=1152) and is faster at k=128.
 
+**Stochastic, CuteDSL against the Triton path.** The Triton stochastic optimizer is a single
+persistent CTA that runs the whole budget in one launch, so it has no barrier at all and is very
+strong on tiny matrices. The fused CuteDSL kernel overtakes it as the matrix grows (icl3k, k=128/512,
+CuteDSL vs Triton in ms): facility location 1.19/4.29 vs 4.03/10.19, graph cut 0.53/2.04 vs
+1.33/5.20, FB.sqrt 1.98/7.46 vs 4.83/11.75, FB.sigmoid 2.13/8.40 vs 6.50/13.94, max coverage
+1.59/6.14 vs 3.95/10.11. At n=1152 the two trade places (Triton wins graph cut and a few k=512
+cases). Both beat the optimised PyTorch baseline everywhere except stochastic FB.sigmoid at
+icl3k k=128.
+
 ### Function coverage
 
 | function | CuteDSL vs ground truth | auto-dispatch |
