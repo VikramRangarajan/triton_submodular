@@ -38,4 +38,4 @@ dispatch therefore prefers it whenever `cutedsl.supports(function, optimizer)` i
 Measured earlier on the same matrices (see the literature in `papers/`): the fused kernel is
 10.7-23.2x faster than MMTok's GPU selection loop, 35-76x faster than SCOPE's, 30-439x faster than
 submodlib's lazy greedy, 78-170x faster than apricot's, and 1.5-2.3x faster than the Flash Greedy
-reference CUDA kernel. Those comparisons live on the `cutedsl-fastpath` branch's README.
+reference CUDA kernel. The solvers themselves are catalogued in `papers/README.md`.
