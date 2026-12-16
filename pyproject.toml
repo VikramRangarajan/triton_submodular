@@ -43,8 +43,6 @@ target-version = "py310"
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "ANN", "RUF"]
 ignore = [
-    "ANN101", # missing type annotation for self
-    "ANN102", # missing type annotation for cls
     "ANN204", # missing return type annotation for __init__ (constructors)
     "ANN401", # dynamically typed expressions (Any) are fine at the boundary
     "RUF001", # ambiguous unicode in docstrings (we use real math symbols)
@@ -54,6 +52,9 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["ANN"]
+# the kernel generators are traced by the CuteDSL frontend, whose values are dynamically typed;
+# annotating the nested helpers would be noise, so annotations are not enforced there
+"src/triton_submodular/backends/cutedsl.py" = ["ANN", "SIM102"]
 
 [tool.mypy]
 python_version = "3.10"
@@ -62,6 +63,13 @@ warn_unreachable = true
 disallow_any_generics = true
 ignore_missing_imports = true
 files = ["src"]
+
+[[tool.mypy.overrides]]
+# the CuteDSL frontend's helpers are traced, dynamically typed code
+module = "*.backends.cutedsl"
+# the CuteDSL frontend is a Python DSL whose values are dynamically typed; mypy cannot
+# model the traced kernel bodies, so the module is exempted (documented in docs/PARITY.md)
+ignore_errors = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

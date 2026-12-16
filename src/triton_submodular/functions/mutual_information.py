@@ -11,6 +11,7 @@ import torch
 
 from ..core.function import SubmodularFunction
 from ..core.types import Tensor
+from .graph_cut import GraphCut
 
 
 class _PrivateFacilityLocation(SubmodularFunction):
@@ -97,3 +98,94 @@ class FacilityLocationMutualInformation(_PrivateFacilityLocation):
             return torch.zeros((), device=self.device, dtype=torch.float32)
         covered = self.data[idxs].float().amax(0)
         return torch.minimum(covered, self._base).sum()
+
+
+def _private_matrix(
+    data: Tensor, private_idxs: Tensor | None, private_sijs: Tensor | None
+) -> Tensor:
+    """Resolve the private/query similarity matrix from indices or a matrix."""
+    if (private_idxs is None) == (private_sijs is None):
+        raise ValueError("pass exactly one of private_idxs or private_sijs")
+    if private_idxs is not None:
+        idx = torch.as_tensor(private_idxs, dtype=torch.long, device=data.device)
+        if idx.numel() == 0:
+            raise ValueError("private_idxs must be non-empty")
+        return torch.index_select(data, 1, idx).float()
+    assert private_sijs is not None
+    if private_sijs.shape[0] != data.shape[0]:
+        raise ValueError(
+            f"private_sijs must have {data.shape[0]} rows, got {tuple(private_sijs.shape)}"
+        )
+    return private_sijs.float()
+
+
+class GraphCutConditionalGain(GraphCut):
+    """``f(A|P) = f_lambda(A) - 2 lambda nu sum_{i in A, j in P} s_ij`` (submodlib's GCCG).
+
+    ``hardness`` is ``nu``: a larger value penalises sharing similarity with the private set.
+    """
+
+    name = "GraphCutConditionalGain"
+
+    def __init__(
+        self,
+        data: Tensor,
+        private_idxs: Tensor | None = None,
+        private_sijs: Tensor | None = None,
+        hardness: float = 1.0,
+    ) -> None:
+        super().__init__(data, metric=None)
+        if hardness <= 0:
+            raise ValueError(f"hardness must be positive, got {hardness}")
+        private = _private_matrix(data, private_idxs, private_sijs)
+        self.penalty: Tensor = 2.0 * float(hardness) * private.sum(1)
+
+    def gains(self, state: Tensor, idxs: Tensor | None = None) -> Tensor:
+        pen = self.penalty if idxs is None else self.penalty[idxs]
+        return super().gains(state, idxs) - pen
+
+    def evaluate(self, idxs: Tensor) -> Tensor:
+        idxs = self.check_idxs(idxs)
+        total = super().evaluate(idxs)
+        if idxs.numel() == 0:
+            return total
+        return total - self.penalty[idxs].sum()
+
+
+class GraphCutMutualInformation(SubmodularFunction):
+    """``I(A; Q) = 2 lambda sum_{i in A} sum_{j in Q} s_ij`` (submodlib's GCMI).
+
+    Purely modular query relevance, i.e. the retrieval end of the spectrum: the gain of a row
+    does not depend on what was already selected.
+    """
+
+    name = "GraphCutMutualInformation"
+    monotone = True
+
+    def __init__(
+        self,
+        data: Tensor,
+        query_idxs: Tensor | None = None,
+        query_sijs: Tensor | None = None,
+        hardness: float = 2.0,
+    ) -> None:
+        super().__init__(data)
+        if hardness <= 0:
+            raise ValueError(f"hardness must be positive, got {hardness}")
+        query = _private_matrix(data, query_idxs, query_sijs)
+        self.relevance: Tensor = float(hardness) * query.sum(1)
+
+    def initial_state(self) -> Tensor:
+        return torch.zeros(1, device=self.device, dtype=torch.float32)
+
+    def gains(self, state: Tensor, idxs: Tensor | None = None) -> Tensor:
+        return self.relevance if idxs is None else self.relevance[idxs]
+
+    def update(self, state: Tensor, idx: Tensor) -> Tensor:
+        return state
+
+    def evaluate(self, idxs: Tensor) -> Tensor:
+        idxs = self.check_idxs(idxs)
+        if idxs.numel() == 0:
+            return torch.zeros((), device=self.device, dtype=torch.float32)
+        return self.relevance[idxs].sum()

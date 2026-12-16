@@ -53,7 +53,7 @@ def test_base_optimizer_repr_and_defaults() -> None:
     class Dummy(Optimizer):
         name = "Dummy"
 
-        def maximize(self, function, budget, backend=None):  # noqa: ANN001, ANN201
+        def maximize(self, function, budget, backend=None):
             return torch.empty(0), torch.empty(0)
 
     assert repr(Dummy()) == "Dummy()"
@@ -165,7 +165,7 @@ def test_backend_with_plain_optimizer() -> None:
     class Plain(Optimizer):
         name = "Plain"
 
-        def maximize(self, function, budget, backend=None):  # noqa: ANN001, ANN201
+        def maximize(self, function, budget, backend=None):
             return torch.arange(budget), torch.zeros(budget)
 
     fn = FacilityLocation(_sim(), metric=None)

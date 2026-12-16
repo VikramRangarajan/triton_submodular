@@ -10,6 +10,8 @@ from .functions import FacilityLocationConditionalGain as FacilityLocationCondit
 from .functions import FacilityLocationMutualInformation as FacilityLocationMutualInformation
 from .functions import FeatureBased as FeatureBased
 from .functions import GraphCut as GraphCut
+from .functions import GraphCutConditionalGain as GraphCutConditionalGain
+from .functions import GraphCutMutualInformation as GraphCutMutualInformation
 from .functions import MaxCoverage as MaxCoverage
 from .functions import Mixture as Mixture
 from .functions import ProbabilisticSetCover as ProbabilisticSetCover

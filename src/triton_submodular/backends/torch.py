@@ -8,10 +8,11 @@ from typing import Any
 
 import torch
 
+from ..core.backend import GainFn
 from ..core.function import SubmodularFunction
 from ..core.types import Tensor
 from ..optimizers.base import Optimizer, get_optimizer
-from ..optimizers.greedy import GainFn, GreedyOptimizer
+from ..optimizers.greedy import GreedyOptimizer
 
 RunFn = Callable[[], tuple[Tensor, Tensor]]
 GraphKey = tuple[int, int, tuple[object, ...]]
@@ -87,7 +88,7 @@ class TorchBackend:
         gain: GainFn,
     ) -> RunFn:
         run = opt.build(function, budget, gain)
-        stream = torch.cuda.Stream()
+        stream = torch.cuda.Stream()  # type: ignore[no-untyped-call]
         stream.wait_stream(torch.cuda.current_stream())
         with torch.cuda.stream(stream):
             warm_idx, warm_gain = run()
