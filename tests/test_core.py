@@ -473,3 +473,29 @@ def test_mutual_information_private_forms_agree() -> None:
     cg = FacilityLocationConditionalGain(s, private_idxs=torch.arange(4), hardness=1e-6)
     fl = FacilityLocation(s, metric=None)
     assert torch.allclose(cg.gains(st), fl.gains(st), rtol=1e-4, atol=1e-4)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
+def test_cutedsl_backend_matches_torch() -> None:
+    from triton_submodular.backends import cutedsl
+    from triton_submodular.backends.cutedsl import CuteDSLBackend
+
+    if not cutedsl.available():
+        pytest.skip("cutedsl backend not available on this device")
+    s = _sim().cuda()
+    cases = [
+        FacilityLocation(s, metric=None),
+        MaxCoverage(_binary().cuda(), threshold=1.0),
+        FeatureBased(_feats().cuda(), "sqrt"),
+        FeatureBased(_feats().cuda(), "sigmoid"),
+        GraphCut(s, metric=None),
+    ]
+    backend = CuteDSLBackend()
+    for fn in cases:
+        a, _ = fn.maximize(K, Greedy())
+        b, _ = fn.maximize(K, Greedy(), backend=backend)
+        assert torch.allclose(fn.evaluate(a), fn.evaluate(b), rtol=1e-4, atol=1e-4), repr(fn)
+    fn = FacilityLocation(s, metric=None)
+    a, _ = fn.maximize(K, StochasticGreedy(seed=0))
+    b, _ = fn.maximize(K, StochasticGreedy(seed=0), backend=backend)
+    assert fn.evaluate(b) >= 0.75 * fn.evaluate(a)
