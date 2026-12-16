@@ -72,5 +72,6 @@ class SparseFacilityLocation(SubmodularFunction):
             return torch.zeros((), device=self.device, dtype=torch.float32)
         inside = torch.isin(self.rows_of_nnz, idxs)
         best = torch.full((self.d,), float("-inf"), device=self.device)
-        best.index_reduce_(0, self.cols, torch.where(inside, self.vals, float("-inf")), "amax", include_self=True)
+        vals = torch.where(inside, self.vals, torch.full_like(self.vals, float("-inf")))
+        best.index_reduce_(0, self.cols, vals, "amax", include_self=True)
         return torch.clamp(best, min=0.0).sum()
