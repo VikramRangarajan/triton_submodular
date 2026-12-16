@@ -118,11 +118,11 @@ Design rules:
   element because double greedy evaluates arbitrary shrinking sets, which the index-based
   `evaluate` cannot express without a host round-trip. A masked-set evaluate or `torch.while_loop`
   formulation is the fix.
-- **GraphCut on the CuteDSL kernel** is intermittently non-deterministic when it runs late in a
-  long process (about one full-suite run in three; four consecutive calls in a fresh process always
-  agree with the torch path). A stale `(data_ptr, shape)` row-sum cache was one real cause and is
-  fixed by weak keying per function, but the flake persists, so GraphCut stays out of automatic
-  dispatch and the case is an `xfail` test.
 - **Coverage exception**: `backends/cutedsl.py` is omitted from the line-coverage gate. Its
   kernel modes are GPU-only code paths exercised end-to-end by the backend tests, and the traced
   generator bodies cannot be covered line by line; every other module is gated.
+- **GraphCut on the CuteDSL kernel** is intermittently non-deterministic when it runs late in a
+  long process: three consecutive full-suite runs passed, then it failed once the xfail was
+  removed (about one run in four). Four consecutive calls in a fresh process always agree with the
+  torch path, and a stale `(data_ptr, shape)` row-sum cache (fixed by weak keying per function) was
+  one real cause. It stays out of automatic dispatch with an `xfail` test until understood.

@@ -1182,8 +1182,8 @@ def supports(function, optimizer: object = None) -> bool:
     if not isinstance(opt, (Greedy, StochasticGreedy)):
         return False
     spec = _spec(function)
-    # GraphCut (mode 1) is reachable explicitly, but is excluded from auto dispatch: it can
-    # duplicate an admission when the kernel runs late in a long process (see docs/PARITY.md).
+    # GraphCut (mode 1) stays out of auto dispatch: the kernel is intermittently
+    # non-deterministic when it runs late in a long process (docs/PARITY.md).
     if spec is None or spec[0] not in (0, 3):
         return False
     if not available():
