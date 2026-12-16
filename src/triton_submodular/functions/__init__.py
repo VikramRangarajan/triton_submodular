@@ -12,6 +12,7 @@ from .coverage import SetCoverConditionalGain as SetCoverConditionalGain
 from .coverage import SetCoverMutualInformation as SetCoverMutualInformation
 from .custom import CustomFunction as CustomFunction
 from .disparity import DisparitySum as DisparitySum
+from .disparity_min import DisparityMin as DisparityMin
 from .facility_location import FacilityLocation as FacilityLocation
 from .feature_based import FeatureBased as FeatureBased
 from .graph_cut import GraphCut as GraphCut

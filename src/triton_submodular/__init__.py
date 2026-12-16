@@ -4,6 +4,7 @@ from .core.types import SUPPORTED_DTYPES as SUPPORTED_DTYPES
 from .functions import Clustered as Clustered
 from .functions import ConcaveOverModular as ConcaveOverModular
 from .functions import CustomFunction as CustomFunction
+from .functions import DisparityMin as DisparityMin
 from .functions import DisparitySum as DisparitySum
 from .functions import FacilityLocation as FacilityLocation
 from .functions import FacilityLocationConditionalGain as FacilityLocationConditionalGain
