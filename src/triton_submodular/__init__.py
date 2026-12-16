@@ -6,6 +6,8 @@ from .functions import ConcaveOverModular as ConcaveOverModular
 from .functions import CustomFunction as CustomFunction
 from .functions import DisparitySum as DisparitySum
 from .functions import FacilityLocation as FacilityLocation
+from .functions import FacilityLocationConditionalGain as FacilityLocationConditionalGain
+from .functions import FacilityLocationMutualInformation as FacilityLocationMutualInformation
 from .functions import FeatureBased as FeatureBased
 from .functions import GraphCut as GraphCut
 from .functions import MaxCoverage as MaxCoverage

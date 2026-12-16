@@ -12,6 +12,8 @@ from triton_submodular import (
     CustomFunction,
     DisparitySum,
     FacilityLocation,
+    FacilityLocationConditionalGain,
+    FacilityLocationMutualInformation,
     FeatureBased,
     GraphCut,
     GreeDi,
@@ -65,6 +67,8 @@ def _functions() -> list:
         Mixture([FacilityLocation(s, metric=None), MaxCoverage(_binary() * 0.5)]),
         ConcaveOverModular(_feats(), "sqrt", group_sizes=[8, 8, 16]),
         DisparitySum(s),
+        FacilityLocationConditionalGain(s, private_idxs=torch.arange(4, 12), hardness=0.5),
+        FacilityLocationMutualInformation(s, private_idxs=torch.arange(4, 12), hardness=1.5),
         Clustered([FacilityLocation(s[:32, :32], metric=None), MaxCoverage(_binary()[:32], 1.0)]),
     ]
 
