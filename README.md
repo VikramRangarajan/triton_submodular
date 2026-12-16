@@ -431,6 +431,11 @@ was built and measured: it is correct and exactly break-even at k=512, because t
 per sample cancel the streaming gain. It also makes the trip count diverge between warps, which puts
 block syncs inside a non-uniform loop, so it was not kept.
 
+Removing the per-token grid barrier entirely changes nothing (icl3k, FL: 1.193 ms with it against
+1.193 ms without at k=128, 4.287 against 4.283 at k=512), so the barrier is *not* what bounds this path -
+the cost is the dependent row-scan chain itself: at m=3000 a row is 12 sequential warp iterations, and
+`ssize` rows run in parallel, which lands at ~8.4 us per token almost exactly.
+
 Warp-per-row wins because it keeps many rows in flight; block-wide serializes rows behind block
 reductions, and the 16-float variants regress for reasons I did not isolate (the identical timing for the
 chained and independent versions suggests it is not the accumulator dependency). The shipped kernel uses
