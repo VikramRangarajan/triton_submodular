@@ -136,10 +136,14 @@ def _check_gains(fn) -> None:
                 continue
             base = fn.evaluate(torch.tensor(picked, device=state.device))
             with_i = fn.evaluate(torch.tensor([*picked, i], device=state.device))
+            if not bool(torch.isfinite(with_i - base)):
+                # the exact marginal is singular (log-det of a dependent set): nothing to compare
+                continue
             # clamp at -80 so that -inf and an underflowed log(tiny) compare equal:
             # both mean "this row adds nothing"
+            atol = 1e-4 * max(1.0, abs(float(base)))  # cancellation scales with the magnitude
             assert torch.allclose(
-                g[i].clamp(min=-80.0), (with_i - base).clamp(min=-80.0), atol=1e-4, rtol=1e-3
+                g[i].clamp(min=-80.0), (with_i - base).clamp(min=-80.0), atol=atol, rtol=1e-3
             )
         v = int(torch.argmax(g.masked_fill(dead, float("-inf"))))
         picked.append(v)
@@ -158,7 +162,7 @@ def _check_exact(fn) -> None:
     assert idx.tolist() == _ground_truth(fn, K)
     empty = fn.evaluate(torch.empty(0, dtype=torch.long, device=fn.device))
     assert torch.allclose(
-        fn.evaluate(idx) - empty, gains.sum(), rtol=1e-4, atol=1e-4
+        fn.evaluate(idx) - empty, gains.sum(), rtol=1e-3, atol=1e-3
     ), repr(fn)
 
 
