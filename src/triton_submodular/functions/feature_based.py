@@ -56,4 +56,4 @@ class FeatureBased(SubmodularFunction):
         base = self.phi(torch.zeros(self.d, device=self.device, dtype=torch.float32))
         if idxs.numel() == 0:
             return base.sum()
-        return self.phi(self.data[idxs].sum(0)).sum()
+        return self.phi(self.data[idxs].float().sum(0)).sum()

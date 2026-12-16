@@ -30,5 +30,5 @@ class SumRedundancy(SubmodularFunction):
 
     def evaluate(self, idxs: Tensor) -> Tensor:
         idxs = self.check_idxs(idxs)
-        sub = self.data[idxs]
-        return self.data.sum() - sub[:, idxs].sum()
+        sub = self.data[idxs].float()
+        return self.data.float().sum() - sub[:, idxs].sum()

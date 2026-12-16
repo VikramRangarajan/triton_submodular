@@ -39,5 +39,5 @@ class DisparitySum(SubmodularFunction):
         idxs = self.check_idxs(idxs)
         if idxs.numel() == 0:
             return torch.zeros((), device=self.device, dtype=torch.float32)
-        sub = self.data[idxs]
+        sub = self.data[idxs].float()
         return float(idxs.numel()) ** 2 - sub[:, idxs].sum()

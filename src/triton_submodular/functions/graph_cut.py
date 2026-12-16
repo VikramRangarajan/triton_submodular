@@ -23,8 +23,9 @@ class GraphCut(SubmodularFunction):
         if metric is not None:
             data = similarity_matrix(data, metric)
         super().__init__(data)
-        self.row_sum: Tensor = data.sum(1)
-        self.diag: Tensor = data.diag().clone()
+        # derived quantities are kept in fp32 so bf16/fp16 storage does not round them twice
+        self.row_sum: Tensor = data.float().sum(1)
+        self.diag: Tensor = data.diagonal().float().clone()
 
     def initial_state(self) -> Tensor:
         return self.diag.clone().float()
@@ -41,5 +42,5 @@ class GraphCut(SubmodularFunction):
         idxs = self.check_idxs(idxs)
         if idxs.numel() == 0:
             return torch.zeros((), device=self.device, dtype=torch.float32)
-        sub = self.data[idxs]
+        sub = self.data[idxs].float()
         return sub.sum() - sub[:, idxs].sum()

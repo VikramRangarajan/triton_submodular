@@ -72,7 +72,7 @@ class FacilityLocationConditionalGain(_PrivateFacilityLocation):
         idxs = self.check_idxs(idxs)
         if idxs.numel() == 0:
             return torch.zeros((), device=self.device, dtype=torch.float32)
-        covered = self.data[idxs].amax(0)
+        covered = self.data[idxs].float().amax(0)
         return torch.clamp(covered - self._base, min=0).sum()
 
 
@@ -95,5 +95,5 @@ class FacilityLocationMutualInformation(_PrivateFacilityLocation):
         idxs = self.check_idxs(idxs)
         if idxs.numel() == 0:
             return torch.zeros((), device=self.device, dtype=torch.float32)
-        covered = self.data[idxs].amax(0)
+        covered = self.data[idxs].float().amax(0)
         return torch.minimum(covered, self._base).sum()

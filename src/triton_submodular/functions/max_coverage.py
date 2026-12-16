@@ -39,4 +39,4 @@ class MaxCoverage(SubmodularFunction):
         if idxs.numel() == 0:
             return torch.zeros((), device=self.device, dtype=torch.float32)
         cap = torch.tensor(self.threshold, device=self.device)
-        return torch.minimum(self.data[idxs].sum(0), cap).sum()
+        return torch.minimum(self.data[idxs].float().sum(0), cap).sum()

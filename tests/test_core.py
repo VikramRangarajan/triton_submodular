@@ -52,24 +52,29 @@ def _binary(n: int = N, d: int = 48) -> torch.Tensor:
     return (torch.rand(n, d, generator=torch.Generator().manual_seed(0)) < 0.1).float()
 
 
-def _functions() -> list:
-    s = _sim()
+DTYPES = [torch.float32, torch.float16, torch.bfloat16]
+
+
+def _functions(dtype: torch.dtype = torch.float32) -> list:
+    s = _sim().to(dtype)
+    feats = _feats().to(dtype)
+    binary = _binary().to(dtype)
     return [
         FacilityLocation(s, metric=None),
         GraphCut(s, metric=None),
-        MaxCoverage(_binary(), threshold=1.0),
-        FeatureBased(_feats(), "sqrt"),
-        FeatureBased(_feats(), "sigmoid"),
+        MaxCoverage(binary, threshold=1.0),
+        FeatureBased(feats, "sqrt"),
+        FeatureBased(feats, "sigmoid"),
         SaturatedCoverage(s, alpha=0.5, metric=None),
         SumRedundancy(s),
-        SetCover(_binary()),
-        ProbabilisticSetCover(_binary() * 0.5, concept_weights=torch.rand(48)),
-        Mixture([FacilityLocation(s, metric=None), MaxCoverage(_binary() * 0.5)]),
-        ConcaveOverModular(_feats(), "sqrt", group_sizes=[8, 8, 16]),
+        SetCover(binary),
+        ProbabilisticSetCover(binary * 0.5, concept_weights=torch.rand(48)),
+        Mixture([FacilityLocation(s, metric=None), MaxCoverage(binary * 0.5)]),
+        ConcaveOverModular(feats, "sqrt", group_sizes=[8, 8, 16]),
         DisparitySum(s),
         FacilityLocationConditionalGain(s, private_idxs=torch.arange(4, 12), hardness=0.5),
         FacilityLocationMutualInformation(s, private_idxs=torch.arange(4, 12), hardness=1.5),
-        Clustered([FacilityLocation(s[:32, :32], metric=None), MaxCoverage(_binary()[:32], 1.0)]),
+        Clustered([FacilityLocation(s[:32, :32], metric=None), MaxCoverage(binary[:32], 1.0)]),
     ]
 
 
@@ -91,8 +96,13 @@ def _ground_truth(fn, k: int) -> list[int]:
     return picks
 
 
-@pytest.mark.parametrize("fn", _functions(), ids=lambda f: repr(f))
-def test_gains_match_evaluate(fn) -> None:
+@pytest.mark.parametrize("dtype", DTYPES, ids=str)
+def test_gains_match_evaluate(dtype) -> None:
+    for fn in _functions(dtype):
+        _check_gains(fn)
+
+
+def _check_gains(fn) -> None:
     state = fn.initial_state()
     picked: list[int] = []
     dead = torch.zeros(fn.n, dtype=torch.bool, device=state.device)
@@ -108,12 +118,19 @@ def test_gains_match_evaluate(fn) -> None:
         state = fn.update(state, torch.tensor(v, device=state.device))
 
 
-@pytest.mark.parametrize("fn", _functions(), ids=lambda f: repr(f))
-def test_exact_greedy_matches_ground_truth(fn) -> None:
+@pytest.mark.parametrize("dtype", DTYPES, ids=str)
+def test_exact_greedy_matches_ground_truth(dtype) -> None:
+    for fn in _functions(dtype):
+        _check_exact(fn)
+
+
+def _check_exact(fn) -> None:
     idx, gains = _exact(fn, K)
     assert idx.tolist() == _ground_truth(fn, K)
     empty = fn.evaluate(torch.empty(0, dtype=torch.long, device=fn.device))
-    assert torch.allclose(fn.evaluate(idx) - empty, gains.sum(), rtol=1e-4, atol=1e-4)
+    assert torch.allclose(
+        fn.evaluate(idx) - empty, gains.sum(), rtol=1e-4, atol=1e-4
+    ), repr(fn)
 
 
 @pytest.mark.parametrize("fn", _functions(), ids=lambda f: repr(f))

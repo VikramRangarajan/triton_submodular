@@ -59,4 +59,4 @@ class FacilityLocation(SubmodularFunction):
         idxs = self.check_idxs(idxs)
         if idxs.numel() == 0:
             return torch.zeros((), device=self.device, dtype=torch.float32)
-        return self.data[idxs].amax(0).sum()
+        return self.data[idxs].float().amax(0).sum()
