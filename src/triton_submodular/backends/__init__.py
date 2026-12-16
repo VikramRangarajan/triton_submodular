@@ -6,7 +6,7 @@ from ..core.backend import Backend, GainFn
 from .torch import TorchBackend, torch_backend
 
 
-def get_backend(name: str = "torch", **kwargs: object) -> Backend:
+def get_backend(name: str = "torch", *, compile: bool = True, cudagraph: bool = True) -> Backend:
     """Resolve a backend by name.
 
     ``"torch"`` is the native PyTorch backend (``torch.compile`` + CUDA graphs), ``"cutedsl"``
@@ -14,11 +14,11 @@ def get_backend(name: str = "torch", **kwargs: object) -> Backend:
     Automatic per-call selection lives in :meth:`SubmodularFunction.maximize`.
     """
     if name == "torch":
-        return TorchBackend(**kwargs)
+        return TorchBackend(compile=compile, cudagraph=cudagraph)
     if name == "cutedsl":
         from .cutedsl import cutedsl_backend
 
-        return cutedsl_backend()  # type: ignore[return-value]
+        return cutedsl_backend()
     raise ValueError(f"unknown backend {name!r}; expected 'torch' or 'cutedsl'")
 
 
