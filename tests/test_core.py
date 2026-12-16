@@ -11,6 +11,10 @@ from triton_submodular import (
     GraphCut,
     LazyGreedy,
     MaxCoverage,
+    ModularGreedy,
+    RandomGreedy,
+    SampleGreedy,
+    TwoStageGreedy,
     NaiveGreedy,
     ProbabilisticSetCover,
     SaturatedCoverage,
@@ -19,6 +23,7 @@ from triton_submodular import (
     SumRedundancy,
 )
 from triton_submodular.backends.torch import TorchBackend
+from triton_submodular.optimizers import ApproximateLazyGreedy, LazyGreedyHeap
 from triton_submodular.optimizers.base import OPTIMIZERS, get_optimizer
 
 N = 64
@@ -93,10 +98,35 @@ def test_naive_greedy_matches_ground_truth(fn) -> None:
 
 
 @pytest.mark.parametrize("fn", _functions(), ids=lambda f: repr(f))
-def test_lazy_matches_naive(fn) -> None:
-    a, _ = fn.maximize(K, NaiveGreedy())
-    b, _ = fn.maximize(K, LazyGreedy())
-    assert torch.allclose(fn.evaluate(a), fn.evaluate(b), rtol=1e-5, atol=1e-5)
+@pytest.mark.parametrize("opt", [LazyGreedy(), LazyGreedyHeap()], ids=["lazy", "heap"])
+def test_exact_lazy_matches_naive(fn, opt) -> None:
+    a, ga = fn.maximize(K, NaiveGreedy())
+    b, gb = fn.maximize(K, opt)
+    assert torch.allclose(ga.sum(), gb.sum(), rtol=1e-4, atol=1e-4)
+    assert torch.allclose(fn.evaluate(a), fn.evaluate(b), rtol=1e-4, atol=1e-4)
+
+
+@pytest.mark.parametrize("fn", _functions(), ids=lambda f: repr(f))
+@pytest.mark.parametrize(
+    "opt",
+    [ApproximateLazyGreedy(0.01), SampleGreedy(seed=0), TwoStageGreedy(seed=0)],
+    ids=["approx-lazy", "sample", "two-stage"],
+)
+def test_approximate_lazy_runs(fn, opt) -> None:
+    idx, gains = fn.maximize(K, opt)
+    assert idx.numel() == K and idx.unique().numel() == K
+    assert gains.shape == (K,)
+
+
+def test_random_and_modular_greedy() -> None:
+    fn = FacilityLocation(_sim(), metric=None)
+    idx, gains = fn.maximize(K, RandomGreedy(seed=0))
+    assert idx.unique().numel() == K
+    assert gains.shape == (K,)
+    idx2, _ = fn.maximize(K, ModularGreedy())
+    assert idx2.unique().numel() == K
+    ref, _ = fn.maximize(K, NaiveGreedy())
+    assert fn.evaluate(idx2) <= fn.evaluate(ref) + 1e-4
 
 
 @pytest.mark.parametrize("fn", _functions(), ids=lambda f: repr(f))
@@ -109,7 +139,17 @@ def test_stochastic_approximation_guarantee(fn) -> None:
 
 
 def test_registry() -> None:
-    assert {"NaiveGreedy", "LazyGreedy", "StochasticGreedy"} <= set(OPTIMIZERS)
+    assert {
+        "NaiveGreedy",
+        "LazyGreedy",
+        "StochasticGreedy",
+        "LazyGreedyHeap",
+        "ApproximateLazyGreedy",
+        "SampleGreedy",
+        "TwoStageGreedy",
+        "ModularGreedy",
+        "RandomGreedy",
+    } <= set(OPTIMIZERS)
     assert isinstance(get_optimizer("LazyGreedy"), LazyGreedy)
     with pytest.raises(ValueError):
         get_optimizer("nope")

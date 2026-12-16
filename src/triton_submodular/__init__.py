@@ -9,6 +9,12 @@ from .functions import ProbabilisticSetCover as ProbabilisticSetCover
 from .functions import SaturatedCoverage as SaturatedCoverage
 from .functions import SetCover as SetCover
 from .functions import SumRedundancy as SumRedundancy
+from .optimizers import ApproximateLazyGreedy as ApproximateLazyGreedy
 from .optimizers import LazyGreedy as LazyGreedy
+from .optimizers import LazyGreedyHeap as LazyGreedyHeap
+from .optimizers import ModularGreedy as ModularGreedy
 from .optimizers import NaiveGreedy as NaiveGreedy
+from .optimizers import RandomGreedy as RandomGreedy
+from .optimizers import SampleGreedy as SampleGreedy
 from .optimizers import StochasticGreedy as StochasticGreedy
+from .optimizers import TwoStageGreedy as TwoStageGreedy

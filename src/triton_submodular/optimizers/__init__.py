@@ -5,3 +5,9 @@ from .base import register_optimizer as register_optimizer
 from .greedy import LazyGreedy as LazyGreedy
 from .greedy import NaiveGreedy as NaiveGreedy
 from .greedy import StochasticGreedy as StochasticGreedy
+from .lazy import ApproximateLazyGreedy as ApproximateLazyGreedy
+from .lazy import LazyGreedyHeap as LazyGreedyHeap
+from .sample import ModularGreedy as ModularGreedy
+from .sample import RandomGreedy as RandomGreedy
+from .sample import SampleGreedy as SampleGreedy
+from .sample import TwoStageGreedy as TwoStageGreedy
