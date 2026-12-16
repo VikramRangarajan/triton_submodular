@@ -703,3 +703,19 @@ def test_soft_topk_sharpens_with_temperature() -> None:
     sharp = soft_topk(scores, 1, temperature=0.01)[0]
     assert int(torch.argmax(sharp)) == 1
     assert float(sharp[1]) > 0.99
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
+def test_cutedsl_weighted_coverage() -> None:
+    from triton_submodular.backends import cutedsl
+    from triton_submodular.backends.cutedsl import CuteDSLBackend
+    from triton_submodular.backends.torch import TorchBackend
+
+    if not cutedsl.available():
+        pytest.skip("cutedsl backend not available on this device")
+    s = _sim().cuda()
+    weights = torch.rand(s.shape[0], device=s.device)
+    fn = SetCover((s > 0.9).float(), concept_weights=weights)
+    a, _ = fn.maximize(K, Greedy(), backend=TorchBackend(compile=True, cudagraph=True))
+    b, _ = fn.maximize(K, Greedy(), backend=CuteDSLBackend())
+    assert a.tolist() == b.tolist()

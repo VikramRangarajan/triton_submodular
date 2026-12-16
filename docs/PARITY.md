@@ -110,7 +110,8 @@ Design rules:
    Partition (matroid). Remaining: a device-side double greedy, a sparse-input path.
 4. **CuteDSL backend - ported and dtype-generic.** Behind the `Backend` protocol for
    FL/GC/MC/FB modes with fp32/fp16/bf16 storage (fp32 state), auto dispatch for FL and FB.sqrt.
-   Remaining: private-set and coverage modes, and the GraphCut non-determinism above.
+   Weighted set cover is now a kernel mode (mode 5, with the concept weights in shared
+   memory). Remaining: private-set modes.
 5. **Quality - ongoing.** ruff clean, mypy strict clean, 98% coverage of the gated code,
    parity tests against submodlib and apricot.
 
