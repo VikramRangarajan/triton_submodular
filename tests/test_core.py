@@ -581,6 +581,7 @@ def test_cutedsl_half_precision(dtype) -> None:
     for fn in (
         FacilityLocation(s.to(dtype), metric=None),
         FeatureBased(s.to(dtype), "sqrt"),
+        FeatureBased(s.to(dtype), "sigmoid"),
         MaxCoverage((s > 0.9).to(dtype), threshold=1.0),
     ):
         exact, _ = fn.maximize(K, Greedy())
