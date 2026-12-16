@@ -65,7 +65,7 @@ class TorchBackend:
         gain = self.compile_gains(function)
         capturable = opt.capturable and self.do_graph and function.device.type == "cuda"
         if not capturable:
-            return opt.build(function, budget, gain)()
+            return opt.run_eager(function, budget, gain)
         key: GraphKey = (
             id(function),
             int(function.data.data_ptr()),

@@ -53,6 +53,12 @@ class GreedyOptimizer(Optimizer):
             f"{type(self).__name__} has data-dependent control flow and cannot be captured"
         )
 
+    def run_eager(
+        self, function: SubmodularFunction, budget: int, gain: GainFn | None = None
+    ) -> tuple[Tensor, Tensor]:
+        """Run the eager implementation, optionally against a compiled gain."""
+        return self.maximize(function, budget)
+
 
 @register_optimizer
 class Greedy(GreedyOptimizer):
@@ -104,15 +110,26 @@ class Greedy(GreedyOptimizer):
         return run
 
     # ------------------------------------------------------------ lazy heap
+    def run_eager(
+        self, function: SubmodularFunction, budget: int, gain: GainFn | None = None
+    ) -> tuple[Tensor, Tensor]:
+        if budget <= 0 or budget > function.n:
+            raise ValueError(f"budget must be in [1, {function.n}], got {budget}")
+        return self._lazy(function, budget, gain or function.gains)
+
     def maximize(
         self,
         function: SubmodularFunction,
         budget: int,
         backend: object | None = None,
     ) -> tuple[Tensor, Tensor]:
-        if budget <= 0 or budget > function.n:
-            raise ValueError(f"budget must be in [1, {function.n}], got {budget}")
-        gain: GainFn = function.gains if backend is None else backend.compile_gains(function)
+        if backend is not None:
+            return backend.run(function, self, budget)  # type: ignore[attr-defined]
+        return self.run_eager(function, budget)
+
+    def _lazy(
+        self, function: SubmodularFunction, budget: int, gain: GainFn
+    ) -> tuple[Tensor, Tensor]:
         dev = function.device
         state = function.initial_state()
         out_idx = torch.empty(budget, dtype=torch.long, device=dev)
