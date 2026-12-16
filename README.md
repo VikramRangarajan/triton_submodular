@@ -136,9 +136,9 @@ fn = CustomFunction(
 ## Testing and quality gates
 
 ```bash
-uv run pytest --cov=triton_submodular     # 100% line coverage with a GPU, 98% without
-uv run mypy src                          # strict
-uv run ruff check src tests
+uv run pytest --cov=triton_submodular     # 98% of the gated code (see docs/PARITY.md)
+uv run mypy src                          # strict, clean
+uv run ruff check src tests              # clean
 ```
 
 The suite checks gain/evaluate consistency for every function, exact matching against a
