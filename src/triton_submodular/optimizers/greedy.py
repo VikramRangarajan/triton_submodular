@@ -116,6 +116,9 @@ class Greedy(GreedyOptimizer):
     ) -> tuple[Tensor, Tensor]:
         if budget <= 0 or budget > function.n:
             raise ValueError(f"budget must be in [1, {function.n}], got {budget}")
+        if not function.bounds_valid:
+            # a cached gain is not an upper bound, so lazy evaluation is not exact
+            return self.build(function, budget, gain)()
         return self._lazy(function, budget, gain or function.gains)
 
     def maximize(

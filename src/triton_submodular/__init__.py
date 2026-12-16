@@ -1,8 +1,10 @@
 from .core.function import SubmodularFunction as SubmodularFunction
 from .core.types import ACC_DTYPE as ACC_DTYPE
 from .core.types import SUPPORTED_DTYPES as SUPPORTED_DTYPES
+from .functions import Clustered as Clustered
 from .functions import ConcaveOverModular as ConcaveOverModular
 from .functions import CustomFunction as CustomFunction
+from .functions import DisparitySum as DisparitySum
 from .functions import FacilityLocation as FacilityLocation
 from .functions import FeatureBased as FeatureBased
 from .functions import GraphCut as GraphCut

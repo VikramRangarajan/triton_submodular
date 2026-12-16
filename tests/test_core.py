@@ -6,9 +6,11 @@ import torch
 
 from triton_submodular import (
     BidirectionalGreedy,
+    Clustered,
     ConcaveOverModular,
     CostSensitiveGreedy,
     CustomFunction,
+    DisparitySum,
     FacilityLocation,
     FeatureBased,
     GraphCut,
@@ -62,6 +64,8 @@ def _functions() -> list:
         ProbabilisticSetCover(_binary() * 0.5, concept_weights=torch.rand(48)),
         Mixture([FacilityLocation(s, metric=None), MaxCoverage(_binary() * 0.5)]),
         ConcaveOverModular(_feats(), "sqrt", group_sizes=[8, 8, 16]),
+        DisparitySum(s),
+        Clustered([FacilityLocation(s[:32, :32], metric=None), MaxCoverage(_binary()[:32], 1.0)]),
     ]
 
 
@@ -275,6 +279,8 @@ def test_validation() -> None:
         MaxCoverage(_binary(), threshold=0.0)
     with pytest.raises(ValueError):
         Mixture([])
+    with pytest.raises(ValueError):
+        Clustered([])
     with pytest.raises(ValueError):
         ConcaveOverModular(_feats(), "sqrt", group_sizes=[1, 2])
 

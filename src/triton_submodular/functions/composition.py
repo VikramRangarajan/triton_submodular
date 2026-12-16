@@ -134,3 +134,59 @@ class ConcaveOverModular(SubmodularFunction):
         if idxs.numel():
             sums = self.data[idxs].float().sum(0)
         return self._apply(sums, 1).sum()
+
+
+class Clustered(SubmodularFunction):
+    """Per-cluster objectives over a partitioned ground set (submodlib's ``ClusteredFunction``).
+
+    ``functions[c]`` is a function on cluster ``c``; the global objective is
+    ``f(X) = sum_c f_c(X cap C_c)``. The ground set is the concatenation of the clusters' ground
+    sets, so a global index is a cluster index plus an offset. The state is the concatenation of
+    the members' states and ``d`` is the sum of their feature sizes.
+    """
+
+    name = "Clustered"
+
+    def __init__(self, functions: Sequence[SubmodularFunction]) -> None:
+        if not functions:
+            raise ValueError("Clustered needs at least one function")
+        self.functions = list(functions)
+        self._sizes = [f.n for f in self.functions]
+        self._offsets = [0]
+        for size in self._sizes:
+            self._offsets.append(self._offsets[-1] + size)
+        self._state_sizes = [int(f.initial_state().numel()) for f in self.functions]
+        # The members own the real data (their widths may differ); the base only needs a
+        # device/dtype and the total ground-set size for index validation.
+        super().__init__(self.functions[0].data)
+        self.n = self._offsets[-1]
+        self.d = sum(f.d for f in self.functions)
+
+    def initial_state(self) -> Tensor:
+        return torch.cat([f.initial_state() for f in self.functions])
+
+    def gains(self, state: Tensor, idxs: Tensor | None = None) -> Tensor:
+        parts = torch.split(state, self._state_sizes)
+        all_gains = torch.cat(
+            [f.gains(st) for f, st in zip(self.functions, parts, strict=False)]
+        )
+        return all_gains if idxs is None else all_gains[idxs]
+
+    def update(self, state: Tensor, idx: Tensor) -> Tensor:
+        i = int(idx.reshape(-1)[0])
+        cluster = max(c for c, off in enumerate(self._offsets[:-1]) if off <= i)
+        local = i - self._offsets[cluster]
+        parts = list(torch.split(state, self._state_sizes))
+        parts[cluster] = self.functions[cluster].update(
+            parts[cluster], torch.tensor([local], device=self.device)
+        )
+        return torch.cat(parts)
+
+    def evaluate(self, idxs: Tensor) -> Tensor:
+        idxs = self.check_idxs(idxs)
+        total = torch.zeros((), device=self.device, dtype=torch.float32)
+        for c, f in enumerate(self.functions):
+            lo, hi = self._offsets[c], self._offsets[c + 1]
+            local = idxs[(idxs >= lo) & (idxs < hi)] - lo
+            total = total + f.evaluate(local)
+        return total

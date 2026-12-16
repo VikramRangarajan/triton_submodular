@@ -30,6 +30,9 @@ class SubmodularFunction(ABC):
     name: ClassVar[str] = "SubmodularFunction"
     #: whether the objective is monotone non-decreasing (lets optimizers drop bounds)
     monotone: bool = True
+    #: whether gains never increase as the state grows, i.e. a cached gain stays an upper bound
+    #: (what lazy greedy needs; false for e.g. disparity-sum on similarities below 1)
+    bounds_valid: bool = True
 
     def __init__(self, data: Tensor) -> None:
         check_matrix(data)

@@ -1,9 +1,11 @@
+from .composition import Clustered as Clustered
 from .composition import ConcaveOverModular as ConcaveOverModular
 from .composition import Mixture as Mixture
 from .coverage import ProbabilisticSetCover as ProbabilisticSetCover
 from .coverage import SaturatedCoverage as SaturatedCoverage
 from .coverage import SetCover as SetCover
 from .custom import CustomFunction as CustomFunction
+from .disparity import DisparitySum as DisparitySum
 from .facility_location import FacilityLocation as FacilityLocation
 from .feature_based import FeatureBased as FeatureBased
 from .graph_cut import GraphCut as GraphCut
