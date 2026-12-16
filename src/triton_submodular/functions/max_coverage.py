@@ -25,7 +25,7 @@ class MaxCoverage(SubmodularFunction):
         self.threshold = float(threshold)
 
     def initial_state(self) -> Tensor:
-        return torch.zeros(self.d, device=self.device, dtype=torch.float32)
+        return torch.zeros(self.d, device=self.device, dtype=self.state_dtype)
 
     def gains(self, state: Tensor, idxs: Tensor | None = None) -> Tensor:
         rows = self.data if idxs is None else self.data[idxs]

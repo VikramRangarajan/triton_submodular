@@ -374,10 +374,8 @@ def test_feature_based_callable_and_invalid() -> None:
 
 
 def test_types_validation() -> None:
-    from triton_submodular.core.types import as_float32, check_matrix
+    from triton_submodular.core.types import check_matrix
 
-    assert as_float32(torch.zeros(2, 2)).dtype == torch.float32
-    assert as_float32(torch.zeros(2, 2, dtype=torch.float16)).dtype == torch.float32
     with pytest.raises(TypeError):
         check_matrix([[1.0]], name="x")  # type: ignore[arg-type]
     with pytest.raises(ValueError):

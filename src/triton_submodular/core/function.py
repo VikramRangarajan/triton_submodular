@@ -13,7 +13,7 @@ from typing import ClassVar
 
 import torch
 
-from .types import Tensor, check_matrix
+from .types import ACC_DTYPE, Tensor, check_matrix
 
 _AUTO_BACKEND: object | None = None
 
@@ -48,6 +48,8 @@ class SubmodularFunction(ABC):
     name: ClassVar[str] = "SubmodularFunction"
     #: whether the objective is monotone non-decreasing (lets optimizers drop bounds)
     monotone: bool = True
+    #: dtype of the optimizer state and of the gains (float32 keeps fp16/bf16 exact)
+    state_dtype: ClassVar[torch.dtype] = ACC_DTYPE
     #: whether gains never increase as the state grows, i.e. a cached gain stays an upper bound
     #: (what lazy greedy needs; false for e.g. disparity-sum on similarities below 1)
     bounds_valid: bool = True

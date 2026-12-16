@@ -29,8 +29,3 @@ def check_matrix(data: Tensor, name: str = "data") -> None:
         raise TypeError(f"{name} dtype must be one of {SUPPORTED_DTYPES}, got {data.dtype}")
     if data.shape[0] == 0 or data.shape[1] == 0:
         raise ValueError(f"{name} must be non-empty, got shape {tuple(data.shape)}")
-
-
-def as_float32(data: Tensor) -> Tensor:
-    """Return ``data`` in float32 (no copy when it already is)."""
-    return data if data.dtype == torch.float32 else data.to(torch.float32)

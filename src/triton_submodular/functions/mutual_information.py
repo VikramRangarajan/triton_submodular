@@ -48,7 +48,7 @@ class _PrivateFacilityLocation(SubmodularFunction):
         self._base: Tensor = self.hardness * self.private_sijs.max(1).values
 
     def initial_state(self) -> Tensor:
-        return torch.zeros(self.d, device=self.device, dtype=torch.float32)
+        return torch.zeros(self.d, device=self.device, dtype=self.state_dtype)
 
     def update(self, state: Tensor, idx: Tensor) -> Tensor:
         return torch.maximum(state, self.row(idx).float())

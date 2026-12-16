@@ -42,7 +42,7 @@ class FeatureBased(SubmodularFunction):
         self.phi = _make_phi(concave)
 
     def initial_state(self) -> Tensor:
-        return torch.zeros(self.d, device=self.device, dtype=torch.float32)
+        return torch.zeros(self.d, device=self.device, dtype=self.state_dtype)
 
     def gains(self, state: Tensor, idxs: Tensor | None = None) -> Tensor:
         rows = self.data if idxs is None else self.data[idxs]
@@ -53,7 +53,7 @@ class FeatureBased(SubmodularFunction):
 
     def evaluate(self, idxs: Tensor) -> Tensor:
         idxs = self.check_idxs(idxs)
-        base = self.phi(torch.zeros(self.d, device=self.device, dtype=torch.float32))
+        base = self.phi(torch.zeros(self.d, device=self.device, dtype=self.state_dtype))
         if idxs.numel() == 0:
             return base.sum()
         return self.phi(self.data[idxs].float().sum(0)).sum()

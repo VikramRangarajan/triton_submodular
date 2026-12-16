@@ -54,7 +54,7 @@ class CustomFunction(SubmodularFunction):
         self._update = update
         self._evaluate = evaluate
         self._initial = initial_state or (
-            lambda: torch.zeros(self.d, device=self.device, dtype=torch.float32)
+            lambda: torch.zeros(self.d, device=self.device, dtype=self.state_dtype)
         )
         self.monotone = bool(monotone)
 

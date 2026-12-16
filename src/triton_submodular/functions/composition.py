@@ -121,7 +121,7 @@ class ConcaveOverModular(SubmodularFunction):
             self._offsets.append(self._offsets[-1] + g)
 
     def initial_state(self) -> Tensor:
-        return torch.zeros(self.d, device=self.device, dtype=torch.float32)
+        return torch.zeros(self.d, device=self.device, dtype=self.state_dtype)
 
     def _apply(self, x: Tensor, sign: int) -> Tensor:
         out = torch.zeros_like(x, dtype=torch.float32)
@@ -140,7 +140,7 @@ class ConcaveOverModular(SubmodularFunction):
 
     def evaluate(self, idxs: Tensor) -> Tensor:
         idxs = self.check_idxs(idxs)
-        sums = torch.zeros(self.d, device=self.device, dtype=torch.float32)
+        sums = torch.zeros(self.d, device=self.device, dtype=self.state_dtype)
         if idxs.numel():
             sums = self.data[idxs].float().sum(0)
         return self._apply(sums, 1).sum()
