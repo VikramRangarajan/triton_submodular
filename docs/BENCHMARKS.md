@@ -103,3 +103,19 @@ backend, and the fused kernel is 1.4-4.1x faster there; the stochastic rows
 differ only because the two paths draw their samples with different RNG
 schemes. The V100 (sm70) is not supported by the CuteDSL frontend, which
 requires Ampere or newer; it uses the native backend.
+
+### V100 (Volta, sm70)
+
+`Tesla V100-PCIE-16GB`, capability (7, 0), 80 SMs, n=1152, k=128:
+
+| function | optimizer | native ms | fused |
+|---|---|---|---|
+| FacilityLocation | Greedy / Stochastic | 4.720 / 4.618 | not available |
+| MaxCoverage | Greedy / Stochastic | 4.890 / 4.731 | not available |
+| FB.sqrt | Greedy / Stochastic | 4.520 / 4.295 | not available |
+| FB.sigmoid | Greedy / Stochastic | 4.408 / 4.231 | not available |
+
+The probe reports `cutedsl.available() false`: the CuteDSL frontend requires compute capability 8
+or newer, so the fused kernel cannot be built for Volta at all - the V100 runs the native backend
+(`torch.compile` + CUDA graphs). A Volta fast path would need a different implementation
+technology, not a tweak of this kernel.
