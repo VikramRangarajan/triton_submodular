@@ -31,4 +31,5 @@ from .mutual_information import (
 from .mutual_information import GraphCutConditionalGain as GraphCutConditionalGain
 from .mutual_information import GraphCutMutualInformation as GraphCutMutualInformation
 from .redundancy import SumRedundancy as SumRedundancy
+from .sparse import SparseFacilityLocation as SparseFacilityLocation
 

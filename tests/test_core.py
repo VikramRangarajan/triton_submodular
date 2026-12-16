@@ -38,6 +38,7 @@ from triton_submodular import (
     SetCoverConditionalGain,
     SetCoverMutualInformation,
     SieveGreedy,
+    SparseFacilityLocation,
     StochasticGreedy,
     SumRedundancy,
 )
@@ -587,3 +588,44 @@ def test_cutedsl_half_precision(dtype) -> None:
         exact, _ = fn.maximize(K, Greedy())
         kern, _ = fn.maximize(K, Greedy(), backend=backend)
         assert exact.tolist() == kern.tolist(), repr(fn)
+
+
+def test_sparse_facility_location_matches_dense() -> None:
+    s = _sim()
+    # keep only the strong similarities: for y >= 0 the dropped zeros contribute nothing
+    sparse = s.clone()
+    sparse[sparse < 0.5] = 0.0
+    dense = FacilityLocation(sparse, metric=None)
+
+    def to_csr(x):
+        mask = x != 0
+        idx = torch.nonzero(mask).T
+        return torch.sparse_coo_tensor(idx, x[mask], x.shape).to_sparse_csr()
+
+    fn = SparseFacilityLocation(to_csr(sparse))
+
+    def dense_gt():
+        state = dense.initial_state()
+        picks = []
+        dead = torch.zeros(dense.n, dtype=torch.bool)
+        for _ in range(K):
+            g = dense.gains(state).masked_fill(dead, float("-inf"))
+            v = int(torch.argmax(g))
+            picks.append(v)
+            dead[v] = True
+            state = dense.update(state, torch.tensor(v))
+        return picks
+
+    state = fn.initial_state()
+    picks = []
+    dead = torch.zeros(fn.n, dtype=torch.bool)
+    for _ in range(K):
+        g = fn.gains(state).masked_fill(dead, float("-inf"))
+        v = int(torch.argmax(g))
+        picks.append(v)
+        dead[v] = True
+        state = fn.update(state, torch.tensor(v))
+    assert picks == dense_gt()
+    assert torch.allclose(
+        fn.evaluate(torch.tensor(picks)), dense.evaluate(torch.tensor(picks)), rtol=1e-4, atol=1e-4
+    )

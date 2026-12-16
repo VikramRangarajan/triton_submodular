@@ -29,6 +29,7 @@ from .functions import SaturatedCoverage as SaturatedCoverage
 from .functions import SetCover as SetCover
 from .functions import SetCoverConditionalGain as SetCoverConditionalGain
 from .functions import SetCoverMutualInformation as SetCoverMutualInformation
+from .functions import SparseFacilityLocation as SparseFacilityLocation
 from .functions import SumRedundancy as SumRedundancy
 from .optimizers import BidirectionalGreedy as BidirectionalGreedy
 from .optimizers import CostSensitiveGreedy as CostSensitiveGreedy
