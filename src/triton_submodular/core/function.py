@@ -61,6 +61,10 @@ class SubmodularFunction(ABC):
         self.dtype: torch.dtype = data.dtype
 
     # ------------------------------------------------------------------ state
+    def prepare(self, budget: int) -> None:
+        """Hook called by the optimizer before a run, for functions whose state layout depends
+        on the budget (e.g. those that keep a ``budget x budget`` factor). Default: nothing."""
+
     @abstractmethod
     def initial_state(self) -> Tensor:
         """Fresh optimizer state for the empty set."""

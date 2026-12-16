@@ -15,6 +15,7 @@ from .functions import (
 from .functions import GraphCut as GraphCut
 from .functions import GraphCutConditionalGain as GraphCutConditionalGain
 from .functions import GraphCutMutualInformation as GraphCutMutualInformation
+from .functions import LogDeterminant as LogDeterminant
 from .functions import MaxCoverage as MaxCoverage
 from .functions import Mixture as Mixture
 from .functions import ProbabilisticSetCover as ProbabilisticSetCover

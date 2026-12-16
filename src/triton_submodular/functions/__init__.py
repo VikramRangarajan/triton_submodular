@@ -15,6 +15,7 @@ from .disparity import DisparitySum as DisparitySum
 from .facility_location import FacilityLocation as FacilityLocation
 from .feature_based import FeatureBased as FeatureBased
 from .graph_cut import GraphCut as GraphCut
+from .log_determinant import LogDeterminant as LogDeterminant
 from .max_coverage import MaxCoverage as MaxCoverage
 from .mutual_information import (
     FacilityLocationConditionalGain as FacilityLocationConditionalGain,

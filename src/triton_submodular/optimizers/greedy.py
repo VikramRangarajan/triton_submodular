@@ -84,6 +84,7 @@ class Greedy(GreedyOptimizer):
 
     # ----------------------------------------------------------- static loop
     def build(self, function: SubmodularFunction, budget: int, gain: GainFn | None = None) -> RunFn:
+        function.prepare(budget)
         dev = function.device
         state = function.initial_state()
         dead = torch.zeros(function.n, dtype=torch.bool, device=dev)
@@ -116,6 +117,7 @@ class Greedy(GreedyOptimizer):
     ) -> tuple[Tensor, Tensor]:
         if budget <= 0 or budget > function.n:
             raise ValueError(f"budget must be in [1, {function.n}], got {budget}")
+        function.prepare(budget)
         if not function.bounds_valid:
             # a cached gain is not an upper bound, so lazy evaluation is not exact
             return self.build(function, budget, gain)()
@@ -152,7 +154,10 @@ class Greedy(GreedyOptimizer):
                 if not heap:
                     break
                 second = -heap[0][0]
-                if float(exact) >= second - abs(second) * self.tolerance:
+                threshold = second - abs(second) * self.tolerance
+                # written as !(exact < threshold) so that -inf (a row that can add
+                # nothing) terminates instead of looping forever
+                if not (float(exact) < threshold):
                     break
                 heapq.heappush(heap, (-float(exact), v))
             out_idx[i] = v

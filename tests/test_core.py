@@ -21,6 +21,7 @@ from triton_submodular import (
     GraphCutMutualInformation,
     GreeDi,
     Greedy,
+    LogDeterminant,
     MaxCoverage,
     Mixture,
     ModularGreedy,
@@ -83,6 +84,7 @@ def _functions(dtype: torch.dtype = torch.float32) -> list:
         Mixture([FacilityLocation(s, metric=None), MaxCoverage(binary * 0.5)]),
         ConcaveOverModular(feats, "sqrt", group_sizes=[8, 8, 16]),
         DisparitySum(s),
+        LogDeterminant(s, lambda_val=1e-3),
         FacilityLocationConditionalGain(s, private_idxs=torch.arange(4, 12), hardness=0.5),
         FacilityLocationMutualInformation(s, private_idxs=torch.arange(4, 12), hardness=1.5),
         FacilityLocationVariantMutualInformation(s, query_idxs=torch.arange(4, 12)),
@@ -117,6 +119,7 @@ def test_gains_match_evaluate(dtype) -> None:
 
 
 def _check_gains(fn) -> None:
+    fn.prepare(K)
     state = fn.initial_state()
     picked: list[int] = []
     dead = torch.zeros(fn.n, dtype=torch.bool, device=state.device)
@@ -125,7 +128,11 @@ def _check_gains(fn) -> None:
         for i in (0, 3, fn.n - 1):
             base = fn.evaluate(torch.tensor(picked, device=state.device))
             with_i = fn.evaluate(torch.tensor([*picked, i], device=state.device))
-            assert torch.allclose(g[i], with_i - base, atol=1e-4, rtol=1e-3)
+            # clamp at -80 so that -inf and an underflowed log(tiny) compare equal:
+            # both mean "this row adds nothing"
+            assert torch.allclose(
+                g[i].clamp(min=-80.0), (with_i - base).clamp(min=-80.0), atol=1e-4, rtol=1e-3
+            )
         v = int(torch.argmax(g.masked_fill(dead, float("-inf"))))
         picked.append(v)
         dead[v] = True
