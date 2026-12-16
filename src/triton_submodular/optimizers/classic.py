@@ -78,6 +78,8 @@ class BidirectionalGreedy(GreedyOptimizer):
         backend: object | None = None,
     ) -> tuple[Tensor, Tensor]:
         # Double greedy has no cardinality parameter; ``budget`` only caps the returned prefix.
+        if budget <= 0 or budget > function.n:
+            raise ValueError(f"budget must be in [1, {function.n}], got {budget}")
         dev = function.device
         gen = torch.Generator(device=dev)
         if self.seed is not None:

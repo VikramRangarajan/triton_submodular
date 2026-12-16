@@ -278,3 +278,144 @@ def test_validation() -> None:
         Mixture([])
     with pytest.raises(ValueError):
         ConcaveOverModular(_feats(), "sqrt", group_sizes=[1, 2])
+
+
+def test_similarity_matrix_metrics() -> None:
+    from triton_submodular.functions.facility_location import similarity_matrix
+
+    x = _feats()
+    for metric in ("submodlib", "apricot"):
+        s = similarity_matrix(x, metric)
+        assert s.shape == (x.shape[0], x.shape[0])
+        fn = FacilityLocation(x, metric=metric)
+        assert fn.data.shape == s.shape
+    with pytest.raises(ValueError):
+        similarity_matrix(x, "nope")
+    fn = FacilityLocation(_feats())  # default metric
+    assert fn.d == fn.n
+
+
+def test_feature_based_callable_and_invalid() -> None:
+    f = FeatureBased(_feats(), lambda x: torch.sqrt(x))
+    assert f.gains(f.initial_state()).shape == (N,)
+    with pytest.raises(ValueError):
+        FeatureBased(_feats(), "bogus")  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        FeatureBased(_feats(), 3)  # type: ignore[arg-type]
+
+
+def test_types_validation() -> None:
+    from triton_submodular.core.types import as_float32, check_matrix
+
+    assert as_float32(torch.zeros(2, 2)).dtype == torch.float32
+    assert as_float32(torch.zeros(2, 2, dtype=torch.float16)).dtype == torch.float32
+    with pytest.raises(TypeError):
+        check_matrix([[1.0]], name="x")  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        check_matrix(torch.zeros(0, 3))
+
+
+def test_registry_errors() -> None:
+    with pytest.raises(TypeError):
+        get_optimizer(3)  # type: ignore[arg-type]
+
+
+def test_gain_of_and_repr() -> None:
+    fn = FacilityLocation(_sim(), metric=None)
+    st = fn.initial_state()
+    assert torch.allclose(fn.gain_of(st, 0), fn.gains(st)[0])
+    assert "FacilityLocation" in repr(fn)
+
+
+def test_custom_function_validation() -> None:
+    s = _sim()
+    with pytest.raises(TypeError):
+        CustomFunction(s, None, None, None)  # type: ignore[arg-type]
+
+
+def test_concave_over_modular_validation() -> None:
+    with pytest.raises(ValueError):
+        ConcaveOverModular(_feats(), "bogus", group_sizes=[32])  # type: ignore[arg-type]
+
+
+def test_probabilistic_set_cover_validation() -> None:
+    with pytest.raises(ValueError):
+        ProbabilisticSetCover(torch.full((4, 4), 2.0))
+    with pytest.raises(ValueError):
+        ProbabilisticSetCover(_binary(), concept_weights=torch.ones(3))
+
+
+def test_set_cover_weights_validation() -> None:
+    with pytest.raises(ValueError):
+        SetCover(_binary(), concept_weights=torch.ones(3))
+
+
+def test_check_idxs_range() -> None:
+    fn = FacilityLocation(_sim(8), metric=None)
+    with pytest.raises(IndexError):
+        fn.evaluate(torch.tensor([9]))
+    with pytest.raises(IndexError):
+        fn.evaluate(torch.tensor([-1]))
+
+
+def test_optimizer_budget_validation() -> None:
+    fn = FacilityLocation(_sim(8), metric=None)
+    opts = [
+        Greedy(),
+        StochasticGreedy(),
+        SampleGreedy(),
+        SieveGreedy(),
+        GreeDi(),
+        BidirectionalGreedy(),
+        CostSensitiveGreedy(torch.ones(8), 2.0),
+        PartitionGreedy(torch.arange(8), 1),
+        ModularGreedy(),
+        RandomGreedy(),
+    ]
+    for opt in opts:
+        with pytest.raises(ValueError):
+            opt.maximize(fn, 0)
+        with pytest.raises(ValueError):
+            opt.maximize(fn, 9)
+
+
+def test_optimizer_config_validation() -> None:
+    with pytest.raises(ValueError):
+        StochasticGreedy(epsilon=0.0)
+    with pytest.raises(ValueError):
+        Greedy(tolerance=1.5)
+    with pytest.raises(ValueError):
+        SampleGreedy(sample_size=0).maximize(FacilityLocation(_sim(8), metric=None), 9)
+    with pytest.raises(ValueError):
+        GreeDi(num_parts=0)
+    with pytest.raises(ValueError):
+        CostSensitiveGreedy(torch.ones(8), 0.0)
+    with pytest.raises(ValueError):
+        SieveGreedy(epsilon=0.0)
+    with pytest.raises(ValueError):
+        SieveGreedy(num_thresholds=0)
+
+
+def test_cost_sensitive_shapes_and_empty() -> None:
+    fn = FacilityLocation(_sim(8), metric=None)
+    with pytest.raises(ValueError):
+        CostSensitiveGreedy(torch.ones(3), 2.0).maximize(fn, 4)
+    idx, gains = CostSensitiveGreedy(torch.full((8,), 10.0), 5.0).maximize(fn, 4)
+    assert idx.numel() == 0 and gains.numel() == 0
+
+
+def test_partition_caps_validation() -> None:
+    fn = FacilityLocation(_sim(8), metric=None)
+    with pytest.raises(ValueError):
+        PartitionGreedy(torch.arange(3), 1).maximize(fn, 4)
+    groups = torch.tensor([0, 0, 0, 0, 1, 1, 1, 1])
+    with pytest.raises(ValueError):
+        PartitionGreedy(groups, [1]).maximize(fn, 4)
+    idx, _ = PartitionGreedy(groups, [1, 1]).maximize(fn, 4)
+    assert idx.numel() == 2
+
+
+def test_bidirectional_randomized() -> None:
+    fn = SumRedundancy(_sim())
+    idx, gains = fn.maximize(K, BidirectionalGreedy(randomized=True, seed=0))
+    assert idx.numel() == gains.numel()
