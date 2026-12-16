@@ -2,6 +2,11 @@ from .base import Optimizer as Optimizer
 from .base import get_optimizer as get_optimizer
 from .base import OPTIMIZERS as OPTIMIZERS
 from .base import register_optimizer as register_optimizer
+from .classic import BidirectionalGreedy as BidirectionalGreedy
+from .classic import GreeDi as GreeDi
+from .classic import restricted_greedy as restricted_greedy
+from .constrained import CostSensitiveGreedy as CostSensitiveGreedy
+from .constrained import PartitionGreedy as PartitionGreedy
 from .greedy import LazyGreedy as LazyGreedy
 from .greedy import NaiveGreedy as NaiveGreedy
 from .greedy import StochasticGreedy as StochasticGreedy
@@ -11,3 +16,5 @@ from .sample import ModularGreedy as ModularGreedy
 from .sample import RandomGreedy as RandomGreedy
 from .sample import SampleGreedy as SampleGreedy
 from .sample import TwoStageGreedy as TwoStageGreedy
+from .streaming import SieveGreedy as SieveGreedy
+from .streaming import StreamGreedy as StreamGreedy

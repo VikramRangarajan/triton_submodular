@@ -10,11 +10,17 @@ from .functions import SaturatedCoverage as SaturatedCoverage
 from .functions import SetCover as SetCover
 from .functions import SumRedundancy as SumRedundancy
 from .optimizers import ApproximateLazyGreedy as ApproximateLazyGreedy
+from .optimizers import BidirectionalGreedy as BidirectionalGreedy
+from .optimizers import CostSensitiveGreedy as CostSensitiveGreedy
+from .optimizers import GreeDi as GreeDi
 from .optimizers import LazyGreedy as LazyGreedy
 from .optimizers import LazyGreedyHeap as LazyGreedyHeap
 from .optimizers import ModularGreedy as ModularGreedy
 from .optimizers import NaiveGreedy as NaiveGreedy
+from .optimizers import PartitionGreedy as PartitionGreedy
 from .optimizers import RandomGreedy as RandomGreedy
 from .optimizers import SampleGreedy as SampleGreedy
+from .optimizers import SieveGreedy as SieveGreedy
 from .optimizers import StochasticGreedy as StochasticGreedy
+from .optimizers import StreamGreedy as StreamGreedy
 from .optimizers import TwoStageGreedy as TwoStageGreedy

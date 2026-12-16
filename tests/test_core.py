@@ -23,7 +23,16 @@ from triton_submodular import (
     SumRedundancy,
 )
 from triton_submodular.backends.torch import TorchBackend
-from triton_submodular.optimizers import ApproximateLazyGreedy, LazyGreedyHeap
+from triton_submodular.optimizers import (
+    ApproximateLazyGreedy,
+    BidirectionalGreedy,
+    CostSensitiveGreedy,
+    GreeDi,
+    LazyGreedyHeap,
+    PartitionGreedy,
+    SieveGreedy,
+    StreamGreedy,
+)
 from triton_submodular.optimizers.base import OPTIMIZERS, get_optimizer
 
 N = 64
@@ -200,3 +209,46 @@ def test_validation() -> None:
         fn.maximize(9, NaiveGreedy())
     with pytest.raises(ValueError):
         MaxCoverage(_binary(), threshold=0.0)
+
+
+def test_greedi_quality() -> None:
+    fn = FacilityLocation(_sim(), metric=None)
+    a, _ = fn.maximize(K, NaiveGreedy())
+    b, _ = fn.maximize(K, GreeDi(num_parts=4, seed=0))
+    assert b.unique().numel() == K
+    assert fn.evaluate(b) >= 0.95 * fn.evaluate(a)
+
+
+@pytest.mark.parametrize("opt", [SieveGreedy(0.1), StreamGreedy()], ids=["sieve", "stream"])
+def test_streaming_guarantee(opt) -> None:
+    fn = FacilityLocation(_sim(), metric=None)
+    a, _ = fn.maximize(K, NaiveGreedy())
+    idx, _ = fn.maximize(K, opt)
+    assert 1 <= idx.numel() <= K and idx.unique().numel() == idx.numel()
+    # ((1/2 - eps) / (1 - 1/e)) of greedy is the worst the streaming guarantee allows.
+    assert fn.evaluate(idx) >= 0.6 * fn.evaluate(a)
+
+
+def test_bidirectional_greedy() -> None:
+    fn = SumRedundancy(_sim())
+    idx, gains = fn.maximize(K, BidirectionalGreedy(seed=0))
+    assert idx.unique().numel() == idx.numel()
+    assert idx.numel() == gains.numel()
+    assert fn.evaluate(idx) >= fn.evaluate(torch.arange(K, device=idx.device))
+
+
+def test_cost_sensitive_equals_naive_with_unit_costs() -> None:
+    fn = FacilityLocation(_sim(), metric=None)
+    a, _ = fn.maximize(K, NaiveGreedy())
+    b, _ = fn.maximize(K, CostSensitiveGreedy(torch.ones(fn.n), float(K)))
+    assert b.tolist() == a.tolist()
+    c, _ = fn.maximize(K, CostSensitiveGreedy(torch.ones(fn.n), 3.0))
+    assert c.numel() == 3
+
+
+def test_partition_greedy_respects_caps() -> None:
+    fn = FacilityLocation(_sim(), metric=None)
+    groups = torch.arange(fn.n) % 4
+    idx, _ = fn.maximize(8, PartitionGreedy(groups, 2))
+    assert idx.numel() == 8
+    assert int(torch.bincount(groups[idx]).max()) <= 2
