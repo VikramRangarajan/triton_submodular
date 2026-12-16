@@ -593,6 +593,11 @@ def test_cutedsl_half_precision(dtype) -> None:
         exact, _ = fn.maximize(K, Greedy())
         kern, _ = fn.maximize(K, Greedy(), backend=backend)
         assert exact.tolist() == kern.tolist(), repr(fn)
+        # the sampling kernel is a different kernel: same warp-per-row scan
+        if fn.gains(fn.initial_state()).max() > 0:
+            a, _ = fn.maximize(K, StochasticGreedy(seed=0))
+            b, _ = fn.maximize(K, StochasticGreedy(seed=0), backend=backend)
+            assert fn.evaluate(b) >= 0.75 * fn.evaluate(a), repr(fn)
 
 
 def test_sparse_facility_location_matches_dense() -> None:
