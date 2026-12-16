@@ -192,7 +192,11 @@ class ProbabilisticSetCoverConditionalGain(ProbabilisticSetCover):
         if idx.numel() == 0:
             raise ValueError("private_idxs must be non-empty")
         miss = torch.prod(1.0 - torch.index_select(data, 0, idx).float(), dim=0)
-        w = torch.ones(data.shape[1], device=data.device) if concept_weights is None else concept_weights
+        w = (
+            torch.ones(data.shape[1], device=data.device)
+            if concept_weights is None
+            else concept_weights
+        )
         super().__init__(data, concept_weights=w.float() * miss)
 
 
@@ -211,5 +215,9 @@ class ProbabilisticSetCoverMutualInformation(ProbabilisticSetCover):
         if idx.numel() == 0:
             raise ValueError("query_idxs must be non-empty")
         miss = torch.prod(1.0 - torch.index_select(data, 0, idx).float(), dim=0)
-        w = torch.ones(data.shape[1], device=data.device) if concept_weights is None else concept_weights
+        w = (
+            torch.ones(data.shape[1], device=data.device)
+            if concept_weights is None
+            else concept_weights
+        )
         super().__init__(data, concept_weights=w.float() * miss)
