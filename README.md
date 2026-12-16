@@ -191,8 +191,22 @@ in-kernel counters and the 597 GB/s peak:
 
 `FB.sqrt` moves its bytes at the same efficiency as the others - it simply needs 60 candidate rounds
 per token at this size, because a concave gain with slowly shrinking increments invalidates the lazy
-bound on every admission. That is the one remaining algorithmic gap, and it is a bound problem, not
-a bandwidth problem.
+bound on every admission. That gap is now handled by the sweep schedule below, which reads the
+matrix once per token instead of twice.
+
+The stochastic kernel has no bound to exploit, so its ceiling is different. At n=10000:
+
+| k | rows sampled per token | us/token | achieved | % of peak |
+|---|---|---|---|---|
+| 128 | 179 | 21.3 | 339 GB/s | 56.7% |
+| 512 | 44 | 18.5 | 97 GB/s | 16.3% |
+
+The per-token cost is nearly independent of `k` because it is latency, not traffic: each sampled row
+is streamed by a single warp with two loads in flight, so a row costs ~39 dependent load rounds, and
+`ssize` shrinks as `k` grows (`(n/k) ln(1/eps)`), leaving fewer rows to hide that latency. At k=128
+the kernel is over half of peak; at k=512 it is a sixth. Closing that needs more independent loads
+in flight per row (or a launch path cheap enough to split the token across kernels), which is the
+open item for this path.
 
 ### Sweep schedule for the sqrt gain
 
