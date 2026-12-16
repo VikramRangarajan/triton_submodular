@@ -26,6 +26,7 @@ from triton_submodular import (
     Greedy,
     LogDeterminant,
     LogDeterminantConditionalGain,
+    LogDeterminantMutualInformation,
     MaxCoverage,
     Mixture,
     ModularGreedy,
@@ -94,6 +95,7 @@ def _functions(dtype: torch.dtype = torch.float32) -> list:
         DisparityMin(s),
         LogDeterminant(s, lambda_val=1.0),
         LogDeterminantConditionalGain(s, private_idxs=torch.arange(4), lambda_val=1.0),
+        LogDeterminantMutualInformation(s, query_idxs=torch.arange(4), lambda_val=1.0),
         FacilityLocationConditionalGain(s, private_idxs=torch.arange(4, 12), hardness=0.5),
         FacilityLocationMutualInformation(s, private_idxs=torch.arange(4, 12), hardness=1.5),
         FacilityLocationVariantMutualInformation(s, query_idxs=torch.arange(4, 12)),
@@ -799,8 +801,7 @@ def test_log_determinant_error_branches() -> None:
     cg = LogDeterminantConditionalGain(s, private_idxs=torch.arange(2), lambda_val=1.0)
     with pytest.raises(ValueError):
         cg.prepare(s.shape[0])
-    # a dependent selection makes the determinant singular
-    assert torch.isneginf(cg.evaluate(torch.arange(s.shape[0])))
+    assert torch.isfinite(cg.evaluate(torch.arange(s.shape[0])))
 
 
 def test_private_matrix_validation() -> None:

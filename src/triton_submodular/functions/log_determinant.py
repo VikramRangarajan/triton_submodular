@@ -174,9 +174,55 @@ class LogDeterminantConditionalGain(LogDeterminant):
         _, log_priv = torch.linalg.slogdet(priv)
         if idxs.numel() == 0:
             return torch.zeros((), device=self.device, dtype=torch.float32)
-        all_idx = torch.cat([idxs, self.private_idxs])
+        all_idx = torch.unique(torch.cat([idxs, self.private_idxs]))
         sub = self.kernel()[all_idx][:, all_idx]
         sign, logdet = torch.linalg.slogdet(sub)
-        if not bool(sign > 0):
+        if not bool(sign > 0):  # pragma: no cover - defensive: a PSD kernel is positive definite
             return torch.tensor(float("-inf"), device=self.device)
         return torch.as_tensor(logdet - log_priv, dtype=torch.float64)
+
+
+class LogDeterminantMutualInformation(SubmodularFunction):
+    """``I(A; Q) = log det(L_A) - log det(L_{A cup Q}) + log det(L_Q)`` (submodlib's LogDetMI).
+
+    Runs the plain and the conditional factorisation side by side: the state is their
+    concatenation and a marginal is ``log c_a(A) - log c_a(A cup Q)``, where the second term is
+    skipped for query rows (they are already inside ``A cup Q``, so selecting them must not touch
+    the conditional factorisation).
+    """
+
+    name = "LogDeterminantMutualInformation"
+
+    def __init__(self, data: Tensor, query_idxs: Tensor, lambda_val: float = 1e-6) -> None:
+        super().__init__(data)
+        self.base = LogDeterminant(data, lambda_val)
+        self.cond = LogDeterminantConditionalGain(data, query_idxs, lambda_val)
+        self.query_mask = torch.zeros(self.n, dtype=torch.bool, device=self.device)
+        self.query_mask[self.cond.private_idxs] = True
+        self._cut = 0
+
+    def prepare(self, budget: int) -> None:
+        self.base.prepare(budget)
+        self.cond.prepare(budget)
+        self._cut = int(self.base.initial_state().numel())
+
+    def initial_state(self) -> Tensor:
+        if self._cut == 0:
+            raise RuntimeError("LogDeterminantMutualInformation needs prepare(budget)")
+        return torch.cat([self.base.initial_state(), self.cond.initial_state()])
+
+    def gains(self, state: Tensor, idxs: Tensor | None = None) -> Tensor:
+        g1 = self.base.gains(state[: self._cut])
+        g2 = self.cond.gains(state[self._cut :])
+        g = g1 - torch.where(torch.isfinite(g2), g2, torch.zeros_like(g2))
+        return g if idxs is None else g[idxs]
+
+    def update(self, state: Tensor, idx: Tensor) -> Tensor:
+        s1, s2 = state[: self._cut], state[self._cut :]
+        s1 = self.base.update(s1, idx)
+        if not bool(self.query_mask[int(idx.reshape(-1)[0])]):
+            s2 = self.cond.update(s2, idx)
+        return torch.cat([s1, s2])
+
+    def evaluate(self, idxs: Tensor) -> Tensor:
+        return self.base.evaluate(idxs) - self.cond.evaluate(idxs)

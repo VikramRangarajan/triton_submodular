@@ -18,6 +18,7 @@ from .feature_based import FeatureBased as FeatureBased
 from .graph_cut import GraphCut as GraphCut
 from .log_determinant import LogDeterminant as LogDeterminant
 from .log_determinant import LogDeterminantConditionalGain as LogDeterminantConditionalGain
+from .log_determinant import LogDeterminantMutualInformation as LogDeterminantMutualInformation
 from .max_coverage import MaxCoverage as MaxCoverage
 from .mutual_information import (
     FacilityLocationConditionalGain as FacilityLocationConditionalGain,
