@@ -134,7 +134,7 @@ class LogDeterminant(SubmodularFunction):
         sign, logdet = torch.linalg.slogdet(sub)
         if float(sign) <= 0:
             return torch.tensor(float("-inf"), device=self.device)
-        return torch.as_tensor(logdet, dtype=torch.float32)
+        return torch.as_tensor(logdet, dtype=torch.float64)
 
 
 class LogDeterminantConditionalGain(LogDeterminant):
@@ -179,4 +179,4 @@ class LogDeterminantConditionalGain(LogDeterminant):
         sign, logdet = torch.linalg.slogdet(sub)
         if not bool(sign > 0):
             return torch.tensor(float("-inf"), device=self.device)
-        return torch.as_tensor(logdet - log_priv, dtype=torch.float32)
+        return torch.as_tensor(logdet - log_priv, dtype=torch.float64)

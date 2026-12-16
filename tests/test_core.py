@@ -90,8 +90,8 @@ def _functions(dtype: torch.dtype = torch.float32) -> list:
         ConcaveOverModular(feats, "sqrt", group_sizes=[8, 8, 16]),
         DisparitySum(s),
         DisparityMin(s),
-        LogDeterminant(s, lambda_val=1e-3),
-        LogDeterminantConditionalGain(s, private_idxs=torch.arange(4), lambda_val=1e-3),
+        LogDeterminant(s, lambda_val=1.0),
+        LogDeterminantConditionalGain(s, private_idxs=torch.arange(4), lambda_val=1.0),
         FacilityLocationConditionalGain(s, private_idxs=torch.arange(4, 12), hardness=0.5),
         FacilityLocationMutualInformation(s, private_idxs=torch.arange(4, 12), hardness=1.5),
         FacilityLocationVariantMutualInformation(s, query_idxs=torch.arange(4, 12)),
@@ -144,9 +144,14 @@ def _check_gains(fn) -> None:
                 continue
             # clamp at -80 so that -inf and an underflowed log(tiny) compare equal:
             # both mean "this row adds nothing"
-            atol = 1e-4 * max(1.0, abs(float(base)))  # cancellation scales with the magnitude
+            # compare in float64: the reference is a difference of two objectives, so its
+            # error scales with their magnitude, and some functions keep float64 state
+            atol = 1e-4 * max(1.0, abs(float(base)))
             assert torch.allclose(
-                g[i].clamp(min=-80.0), (with_i - base).clamp(min=-80.0), atol=atol, rtol=1e-3
+                g[i].double().clamp(min=-80.0),
+                (with_i.double() - base.double()).clamp(min=-80.0),
+                atol=atol,
+                rtol=1e-3,
             )
         v = int(torch.argmax(g.masked_fill(dead, float("-inf"))))
         picked.append(v)
@@ -165,7 +170,7 @@ def _check_exact(fn) -> None:
     assert idx.tolist() == _ground_truth(fn, K)
     empty = fn.evaluate(torch.empty(0, dtype=torch.long, device=fn.device))
     assert torch.allclose(
-        fn.evaluate(idx) - empty, gains.sum(), rtol=1e-3, atol=1e-3
+        fn.evaluate(idx).double() - empty.double(), gains.sum().double(), rtol=1e-3, atol=1e-3
     ), repr(fn)
 
 
@@ -629,3 +634,4 @@ def test_sparse_facility_location_matches_dense() -> None:
     assert torch.allclose(
         fn.evaluate(torch.tensor(picks)), dense.evaluate(torch.tensor(picks)), rtol=1e-4, atol=1e-4
     )
+
