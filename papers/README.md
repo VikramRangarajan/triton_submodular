@@ -35,6 +35,19 @@ These are the papers whose PyTorch GPU greedy loops are the practical baselines 
 | `h2o_kv_cache.pdf` | *H2O: Heavy-Hitter Oracle for Efficient Generative Inference of LLMs* (Zhang et al., NeurIPS 2023) | KV-cache eviction framed as dynamic submodular maximization inside a GPU serving loop - submodular selection as part of an inference system rather than an offline step. |
 | `otprune_token_pruning.pdf` | *OTPrune: Distribution-Aligned Visual Token Pruning via Optimal Transport* (Chen et al., CVPR 2026) | Not submodular, but the adjacent token-selection line (optimal transport instead of submodular coverage) that a reviewer would expect to see compared. |
 
+## 2b. GPU influence maximization (submodular maximization at graph scale)
+
+Influence maximization is monotone submodular, and it is the application where GPU submodular
+solvers have been deployed most: reverse-influence sampling turns it into many independent
+sketch traversals, which map well onto GPUs.
+
+| file | paper | why it matters |
+|---|---|---|
+| `gim_gpu_influence_maximization.pdf` | *gIM: GPU Accelerated RIS-based Influence Maximization Algorithm* (arXiv:2009.07325) | Reverse-influence-sampling IM entirely on the GPU, the algorithmic template for the ones below. |
+| `difuser_distributed_gpu_influence.pdf` | *DiFuseR: A Distributed Sketch-based Influence Maximization Algorithm for GPUs* (arXiv:2410.14047) | Multi-GPU distributed version of the same idea. |
+| `fused_bfs_gpu_traversals.pdf` | *Fused Breadth-First Probabilistic Traversals on Distributed GPU Systems* (arXiv:2311.10201) | The traversal kernel underneath sketch-based IM, fused and distributed across GPUs. |
+| `massively_parallel_max_coverage.pdf` | *Massively Parallel Maximum Coverage Revisited* (Bui, Vu; arXiv:2411.11277) | Maximum coverage (the same family as our MaxCoverage) in the massively-parallel model - rounds and memory analysis rather than one GPU, but the closest theory for covering on many processors. |
+
 ## 3. Parallel and distributed submodular algorithms (CPU multi-core)
 
 The theory that a GPU implementation borrows from: parallelism measured as adaptive rounds, or as
@@ -69,4 +82,5 @@ guarantees a GPU solver must preserve.
 
 - **Flash Greedy's own PDF** is the one file supplied by the author; OpenReview (`openreview.net/pdf?id=9E1uuL9NBp`) serves a browser-verification page to automated clients. Its supplementary code is not duplicated here since this repository already contains the reimplementation.
 - **Not included** (cited by these papers but not submodular-GPU work): Triton, Numba, CUDA-graph documentation, Stream-K, ColBERT, and the dataset/benchmark papers.
+- Also found but paywalled (ACM DL), so not included: cuRipples (ICS 2020), FuseIM (ICS 2024) and *Fast and High-Quality Influence Maximization on Multiple GPUs* (IPDPS 2022).
 - The list is complete as of this session's searches; the arXiv API (`export.arxiv.org`) and the ICLR/NeurIPS/AAAI/ACL anthologies were the sources. If a paper is missing, drop the PDF in this directory and add a row.
