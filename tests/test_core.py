@@ -520,3 +520,14 @@ def test_cutedsl_graph_cut_matches_torch() -> None:
     a, _ = fn.maximize(K, Greedy())
     b, _ = fn.maximize(K, Greedy(), backend=CuteDSLBackend())
     assert torch.allclose(fn.evaluate(a), fn.evaluate(b), rtol=1e-4, atol=1e-4)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
+@pytest.mark.parametrize("fn", _functions()[:5], ids=lambda f: repr(f))
+def test_to_device(fn) -> None:
+    moved = fn.to("cuda")
+    assert moved.data.is_cuda and moved.device.type == "cuda"
+    assert fn.data.device.type == "cpu"
+    idx, _ = moved.maximize(4, Greedy())
+    assert idx.numel() == 4
+    assert torch.equal(moved.evaluate(idx).cpu(), fn.evaluate(idx.cpu()))

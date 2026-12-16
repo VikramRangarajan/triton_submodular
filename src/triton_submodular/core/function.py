@@ -119,5 +119,17 @@ class SubmodularFunction(ABC):
         return opt.maximize(self, budget, backend)  # type: ignore[arg-type]
 
     # ------------------------------------------------------------------- misc
+    def to(self, device: torch.device | str) -> SubmodularFunction:
+        """Return a copy of the function with every tensor (data and derived buffers) on
+        ``device``. The original is unchanged."""
+        import copy
+
+        out = copy.copy(self)
+        for name, value in vars(self).items():
+            if isinstance(value, torch.Tensor):
+                setattr(out, name, value.to(device))
+        out.device = out.data.device
+        return out
+
     def __repr__(self) -> str:
         return f"{type(self).__name__}(n={self.n}, d={self.d}, dtype={self.dtype})"
