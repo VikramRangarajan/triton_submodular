@@ -173,18 +173,6 @@ def test_backend_with_plain_optimizer() -> None:
     assert idx.tolist() == [0, 1, 2] and gains.numel() == 3
 
 
-def test_cutedsl_rejects_low_precision() -> None:
-    from triton_submodular.backends import cutedsl
-
-    for dtype in (torch.float16, torch.bfloat16):
-        fn = FacilityLocation(torch.rand(16, 16, dtype=dtype), metric=None)
-        with pytest.raises(TypeError):
-            cutedsl.maximize(fn, 4)
-        with pytest.raises(TypeError):
-            cutedsl.maximize_stochastic(fn, 4)
-        assert not cutedsl.supports(fn, Greedy())
-
-
 def test_backend_registry() -> None:
     from triton_submodular.backends import get_backend
 

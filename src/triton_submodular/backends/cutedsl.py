@@ -964,12 +964,16 @@ def _ctas(n, dev, m, mode: int = 0):
     return min(blocks * sms, n)
 
 
-KERNEL_DTYPES: tuple[torch.dtype, ...] = (torch.float32,)
-"""Storage dtypes the fused kernel is verified for (fp32 state and gains).
+KERNEL_DTYPES: tuple[torch.dtype, ...] = (
+    torch.float32,
+    torch.float16,
+    torch.bfloat16,
+)
+"""Storage dtypes of the similarity matrix the fused kernel supports.
 
-fp16/bf16 storage compiles and is numerically close once every data read is cast
-to fp32 (FL 1047.20/1047.38 against 1047.24 at k=128), but exact agreement is not
-established yet, so they are not enabled.
+The state and the gains are float32 regardless; narrower storage only changes the
+matrix reads, which are cast on load. fp16/bf16 selections are identical to the
+exact greedy on the same half-precision data.
 """
 
 

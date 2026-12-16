@@ -564,3 +564,23 @@ def test_to_device(fn) -> None:
     assert torch.allclose(
         moved.evaluate(idx).cpu(), fn.evaluate(idx.cpu()), rtol=1e-4, atol=1e-4
     )
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
+@pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16])
+def test_cutedsl_half_precision(dtype) -> None:
+    from triton_submodular.backends import cutedsl
+    from triton_submodular.backends.cutedsl import CuteDSLBackend
+
+    if not cutedsl.available():
+        pytest.skip("cutedsl backend not available on this device")
+    s = _sim().cuda()
+    backend = CuteDSLBackend()
+    for fn in (
+        FacilityLocation(s.to(dtype), metric=None),
+        FeatureBased(s.to(dtype), "sqrt"),
+        MaxCoverage((s > 0.9).to(dtype), threshold=1.0),
+    ):
+        exact, _ = fn.maximize(K, Greedy())
+        kern, _ = fn.maximize(K, Greedy(), backend=backend)
+        assert exact.tolist() == kern.tolist(), repr(fn)
